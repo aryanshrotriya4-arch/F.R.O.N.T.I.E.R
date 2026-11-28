@@ -731,6 +731,133 @@ const upgradeClient = `
 (()=>{
  const $=s=>document.querySelector(s);
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ // F.R.O.N.T.I.E.R custom themed dialogs
+const dialogStyle=document.createElement('style');
+dialogStyle.textContent='\
+#frontierDialogBackdrop{position:fixed;inset:0;z-index:20000;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(3,5,7,.82);backdrop-filter:blur(9px)}\
+#frontierDialogBackdrop.open{display:flex;animation:frontierDialogFade .18s ease}\
+#frontierDialog{width:min(460px,100%);padding:28px;background:linear-gradient(145deg,#191e24,#0d1115);border:1px solid #927747;box-shadow:0 24px 90px #000b;color:#ecebe6;font:13px Manrope,Arial,sans-serif}\
+#frontierDialog .fd-kicker{font:9px monospace;letter-spacing:.16em;color:#d6b56e}\
+#frontierDialog h3{font:27px Georgia,serif;margin:14px 0 9px}\
+#frontierDialog p{color:#a6abad;line-height:1.75;font-size:12px;white-space:pre-wrap}\
+#frontierDialog input,#frontierDialog textarea{display:block;width:100%;margin:16px 0;padding:13px;background:#090c0f;border:1px solid #454b4e;color:#f0eee8;font:12px Arial,sans-serif;outline:none}\
+#frontierDialog input:focus,#frontierDialog textarea:focus{border-color:#d6b56e;box-shadow:0 0 0 3px #d6b56e18}\
+#frontierDialog .fd-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:22px}\
+#frontierDialog button{padding:11px 15px;border:1px solid #5b5546;background:transparent;color:#e8e3d7;font-weight:700;font-size:10px;cursor:pointer}\
+#frontierDialog button.fd-primary{background:#d6b56e;border-color:#d6b56e;color:#17140e}\
+#frontierDialog button:hover{filter:brightness(1.15)}\
+@keyframes frontierDialogFade{from{opacity:0}to{opacity:1}}';
+
+document.head.append(dialogStyle);
+
+const dialogBackdrop=document.createElement('div');
+dialogBackdrop.id='frontierDialogBackdrop';
+
+dialogBackdrop.innerHTML=
+'<section id="frontierDialog" role="dialog" aria-modal="true" aria-labelledby="frontierDialogTitle">'+
+'<span class="fd-kicker">F.R.O.N.T.I.E.R / NOTICE</span>'+
+'<h3 id="frontierDialogTitle"></h3>'+
+'<p id="frontierDialogMessage"></p>'+
+'<div id="frontierDialogInputWrap"></div>'+
+'<div class="fd-actions">'+
+'<button type="button" id="frontierDialogCancel">Cancel</button>'+
+'<button type="button" class="fd-primary" id="frontierDialogAccept">Continue</button>'+
+'</div></section>';
+
+document.body.append(dialogBackdrop);
+
+const showDialog=({
+ title='Notice',
+ message='',
+ type='alert',
+ value='',
+ placeholder='',
+ acceptText='Continue',
+ multiline=false
+}={})=>new Promise(resolve=>{
+
+ const heading=$('#frontierDialogTitle');
+ const msg=$('#frontierDialogMessage');
+ const wrap=$('#frontierDialogInputWrap');
+ const cancel=$('#frontierDialogCancel');
+ const accept=$('#frontierDialogAccept');
+
+ heading.textContent=title;
+ msg.textContent=message;
+ accept.textContent=acceptText;
+
+ wrap.innerHTML=type==='prompt'
+  ?(multiline
+    ?'<textarea id="frontierDialogValue" rows="5"></textarea>'
+    :'<input id="frontierDialogValue" type="text" autocomplete="off">')
+  :'';
+
+ const field=$('#frontierDialogValue');
+
+ if(field){
+  field.value=value;
+  field.placeholder=placeholder;
+  field.type=title.toLowerCase().includes('administrator')
+   ?'password'
+   :'text';
+ }
+
+ cancel.style.display=type==='alert'?'none':'';
+
+ dialogBackdrop.classList.add('open');
+ document.body.style.overflow='hidden';
+
+ const finish=result=>{
+  dialogBackdrop.classList.remove('open');
+  document.body.style.overflow='';
+  cancel.onclick=null;
+  accept.onclick=null;
+  dialogBackdrop.onkeydown=null;
+  resolve(result);
+ };
+
+ cancel.onclick=()=>finish(type==='prompt'?null:false);
+
+ accept.onclick=()=>finish(
+  type==='prompt'?(field?field.value:null):true
+ );
+
+ dialogBackdrop.onkeydown=e=>{
+  if(e.key==='Escape')finish(type==='prompt'?null:false);
+
+  if(e.key==='Enter'&&e.target!==cancel){
+   finish(type==='prompt'?(field?field.value:null):true);
+  }
+ };
+
+ if(field){
+  field.focus();
+  field.select();
+ }else{
+  accept.focus();
+ }
+});
+
+const notify=message=>showDialog({
+ title:'F.R.O.N.T.I.E.R',
+ message,
+ type:'alert',
+ acceptText:'Understood'
+});
+
+const askConfirm=message=>showDialog({
+ title:'Please confirm',
+ message,
+ type:'confirm',
+ acceptText:'Confirm'
+});
+
+const askText=(title,message,value='',placeholder='',multiline=false)=>
+ showDialog({
+  title,message,value,placeholder,multiline,
+  type:'prompt',
+  acceptText:'Save'
+ });
 
  const langs={
   en:{
@@ -911,34 +1038,49 @@ const upgradeClient = `
   return d;
  };
 
- async function clans(){
-  try{
-   const rows=await req('/clans');
+async function clans(){
+ try{
+  const rows=await req('/clans');
 
-   $('#frontierClanList').innerHTML=rows.length
-    ?rows.map(c=>
-      '<article class="panel" style="padding:20px">'+
-       '<span class="tag">'+esc(c.topic)+'</span>'+
-       '<h3>'+esc(c.name)+'</h3>'+
-       '<p>'+esc(c.description)+'</p>'+
-       '<p class="muted small">'+c.members+' members</p>'+
-       '<button class="btn btn-outline" data-clan-join="'+c.id+'">Request to join</button>'+
-      '</article>'
-     ).join('')
-    :'<div class="empty-state">No approved clans yet. You can propose the first one.</div>';
+  $('#frontierClanList').innerHTML=rows.length
+   ?rows.map(c=>
+    '<article class="frontier-clan-card" tabindex="0" role="button" aria-label="View details for '+esc(c.name)+'">'+
+     '<div class="frontier-clan-inner">'+
+      '<div class="frontier-clan-front">'+
+       '<div>'+
+        '<span class="tag">'+esc(c.topic)+'</span>'+
+        '<h3>'+esc(c.name)+'</h3>'+
+        '<p>'+esc(c.description)+'</p>'+
+       '</div>'+
+       '<span class="frontier-clan-hint">SELECT TO EXPLORE ↗</span>'+
+      '</div>'+
+      '<div class="frontier-clan-back">'+
+       '<div>'+
+        '<span class="eyebrow">COMMUNITY DETAILS</span>'+
+        '<h3>'+esc(c.name)+'</h3>'+
+        '<p>'+esc(c.description)+'</p>'+
+        '<p class="muted small">'+Number(c.members||0)+' members</p>'+
+       '</div>'+
+       '<button type="button" class="btn btn-outline" data-clan-join="'+Number(c.id)+'">Request to join</button>'+
+      '</div>'+
+     '</div>'+
+    '</article>'
+   ).join('')
+   :'<div class="empty-state">No approved clans yet. You can propose the first one.</div>';
 
-  }catch(e){
-   $('#frontierClanList').textContent=e.message;
-  }
+ }catch(e){
+  $('#frontierClanList').textContent=e.message;
  }
+}
 
- section.addEventListener('click',async e=>{
-  const b=e.target.closest('[data-clan-join]');
+section.addEventListener('click',async e=>{
+ const join=e.target.closest('[data-clan-join]');
 
-  if(!b)return;
+ if(join){
+  e.stopPropagation();
 
   if(!token()){
-   alert('Sign in with an approved membership to request to join.');
+   await notify('Sign in with an approved membership to request to join.');
    return;
   }
 
@@ -946,38 +1088,57 @@ const upgradeClient = `
    const d=await req('/clans/join',{
     method:'POST',
     body:JSON.stringify({
-     clanId:Number(b.dataset.clanJoin)
+     clanId:Number(join.dataset.clanJoin)
     })
    });
 
-   alert(d.message);
+   await notify(d.message||'Your join request has been submitted.');
 
   }catch(err){
-   alert(err.message);
+   await notify(err.message);
   }
- });
 
- $('#frontierClanForm').onsubmit=async e=>{
+  return;
+ }
+
+ const card=e.target.closest('.frontier-clan-card');
+
+ if(card){
+  card.classList.toggle('is-flipped');
+ }
+});
+
+section.addEventListener('keydown',e=>{
+ const card=e.target.closest('.frontier-clan-card');
+
+ if(card&&(e.key==='Enter'||e.key===' ')){
   e.preventDefault();
+  card.classList.toggle('is-flipped');
+ }
+});
 
-  if(!token()){
-   alert('Sign in with an approved membership before proposing a clan.');
-   return;
-  }
+$('#frontierClanForm').onsubmit=async e=>{
+ e.preventDefault();
 
-  try{
-   const d=await req('/clans/propose',{
-    method:'POST',
-    body:JSON.stringify(Object.fromEntries(new FormData(e.target)))
-   });
+ if(!token()){
+  await notify('Sign in with an approved membership before proposing a clan.');
+  return;
+ }
 
-   alert(d.message);
-   e.target.reset();
+ try{
+  const d=await req('/clans/propose',{
+   method:'POST',
+   body:JSON.stringify(Object.fromEntries(new FormData(e.target)))
+  });
 
-  }catch(err){
-   alert(err.message);
-  }
- };
+  e.target.reset();
+
+  await notify(d.message||'Your clan proposal has been submitted for review.');
+
+ }catch(err){
+  await notify(err.message);
+ }
+};
 
  // Administrator dashboard
 
@@ -992,26 +1153,33 @@ const upgradeClient = `
  }
 
  async function adminLogin(){
-  const key=prompt(
-   'Enter your administrator key. It stays in this browser tab and is not saved.'
-  );
+  async function adminLogin(){
 
-  if(!key)return;
+ const key=await showDialog({
+  title:'Administrator access',
+  message:'Enter your administrator key. It will not be saved in local storage.',
+  type:'prompt',
+  placeholder:'Administrator key',
+  acceptText:'Unlock dashboard'
+ });
 
-  try{
-   const r=await fetch('/api/admin/overview',{
-    headers:{'x-admin-key':key}
-   });
+ if(key===null||!key.trim())return;
 
-   if(!r.ok)throw Error('Administrator key not accepted.');
+ try{
+  const r=await fetch('/api/admin/overview',{
+   headers:{'x-admin-key':key}
+  });
 
-   adminPanel(key);
-
-  }catch(e){
-   alert(e.message);
+  if(!r.ok){
+   throw Error('Administrator key not accepted.');
   }
- }
 
+  adminPanel(key);
+
+ }catch(e){
+  await notify(e.message);
+ }
+}
  async function adminPanel(key){
   let tab='overview';
 
@@ -1021,7 +1189,7 @@ const upgradeClient = `
   const content=$('#modalContent');
 
   if(!modal || !title || !intro || !content){
-   alert('The administrator panel could not open because its modal elements are missing from index.html.');
+   await notify('The administrator panel could not open because its modal elements are missing from index.html.');
    return;
   }
 
@@ -1224,7 +1392,7 @@ const upgradeClient = `
      });
 
     }else if(b.dataset.statementDelete){
-     if(!confirm('Delete this statement permanently?'))return;
+     if(!await askConfirm('Delete this statement permanently? This action cannot be undone.'))return;
 
      await call('/statement/'+b.dataset.statementDelete,'DELETE');
 
@@ -1237,11 +1405,24 @@ const upgradeClient = `
 
      if(!a)return;
 
-     const title=prompt('Edit title:',a.title);
-     if(title===null)return;
+     const title=await askText(
+ 'Edit statement title',
+ 'Enter the revised title:',
+ a.title,
+ 'Statement title'
+);
 
-     const body=prompt('Edit statement:',a.body);
-     if(body===null)return;
+if(title===null)return;
+
+const body=await askText(
+ 'Edit statement',
+ 'Enter the revised statement:',
+ a.body,
+ 'Statement text',
+ true
+);
+
+if(body===null)return;
 
      await call('/statement-edit','POST',{
       id:a.id,
@@ -1255,7 +1436,7 @@ const upgradeClient = `
     await render();
 
    }catch(err){
-    alert(err.message);
+    await notify(err.message);
    }
   });
 
@@ -1272,10 +1453,10 @@ const upgradeClient = `
     );
 
     await render();
-    alert('Statement published.');
+    await notify('Statement published successfully.');
 
    }catch(err){
-    alert(err.message);
+    await notify(err.message);
    }
   });
 
