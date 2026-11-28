@@ -1,3 +1,35 @@
+  transform-style: preserve-3d;
+  transition: transform .75s cubic-bezier(.2,.75,.25,1);
+}
+.frontier-clan-card.flipped .frontier-clan-inner { transform: rotateY(180deg); }
+.frontier-clan-front,
+.frontier-clan-back {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 25px;
+  background: linear-gradient(145deg, #191e24, #101419);
+  border: 1px solid #383b3b;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  overflow: hidden;
+}
+.frontier-clan-front::before,
+.frontier-clan-back::before {
+  content: "";
+  position: absolute;
+  width: 170px;
+  height: 170px;
+  right: -75px;
+  top: -75px;
+  border: 1px solid #d6b56e25;
+  border-radius: 50%;
+  box-shadow: 0 0 0 25px #d6b56e08;
+  pointer-events: none;
+}
+.frontier-clan-front h3,
 .frontier-clan-back h3 {
   font: 25px var(--serif);
   color: var(--text);
@@ -15,9 +47,7 @@
   background: linear-gradient(145deg, #242017, #111418);
 }
 .frontier-clan-card:hover .frontier-clan-front,
-.frontier-clan-card:hover .frontier-clan-back,
-.frontier-clan-card:focus-within .frontier-clan-front,
-.frontier-clan-card:focus-within .frontier-clan-back { border-color: var(--gold); }
+.frontier-clan-card:hover .frontier-clan-back { border-color: var(--gold); }
 .frontier-clan-hint {
   color: var(--gold);
   font: 9px var(--mono);
@@ -96,6 +126,3 @@ main > section { scroll-margin-top: 90px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .frontier-view-active,
-  .frontier-clan-inner { animation: none; transition: none; }
-}
