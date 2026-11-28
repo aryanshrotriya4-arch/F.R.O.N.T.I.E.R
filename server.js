@@ -26,6 +26,12 @@ const pool = new Pool({
     : { rejectUnauthorized: false }
 });
 
+const isProduction = process.env.NODE_ENV === 'production';
+
+if (isProduction && (!process.env.JWT_SECRET || !process.env.ADMIN_KEY)) {
+  throw new Error('Set both JWT_SECRET and ADMIN_KEY in the hosting environment.');
+}
+
 const JWT_SECRET = process.env.JWT_SECRET || 'development-only-change-this-secret';
 const ADMIN_KEY = process.env.ADMIN_KEY || 'change-this-admin-key';
 
@@ -715,13 +721,12 @@ app.delete('/api/admin/statement/:id', adminAuth, asyncRoute(async (req, res) =>
 
   res.json({ message: 'Statement deleted.' });
 }));
-// The upgrade UI is served from this same server.js,
-// so no other file needs replacing for these features.
+
+// The upgrade UI is served from this same server.js.
 
 app.get('/frontier-upgrades.js', (req, res) => {
   res.type('application/javascript').send(upgradeClient);
 });
-
 const upgradeClient = `
 (()=>{
  const $=s=>document.querySelector(s);
@@ -770,22 +775,25 @@ const upgradeClient = `
   }
  };
 
- const labels={
-  en:'English',
-  hi:'हिन्दी',
-  fr:'Français',
-  de:'Deutsch'
- };
-
  function translate(lang){
   const d=langs[lang]||langs.en;
 
   document.documentElement.lang=lang;
 
-  const links=[...document.querySelectorAll('#nav .nav-link')];
+  // Match navigation by href, not by its position.
+  const navLabels={
+   '#home':'home',
+   '#polls':'polls',
+   '#forum':'forum',
+   '#debates':'debates',
+   '#board':'board',
+   '#clans':'clans',
+   '#archive':'archive'
+  };
 
-  ['home','polls','forum','debates','board','archive'].forEach((k,i)=>{
-   if(links[i])links[i].textContent=d[k];
+  document.querySelectorAll('#nav .nav-link[href]').forEach(link=>{
+   const key=navLabels[link.getAttribute('href')];
+   if(key && d[key]) link.textContent=d[key];
   });
 
   const h=[...document.querySelectorAll('.manifesto-intro h2,.section-title-row h2')];
@@ -800,7 +808,7 @@ const upgradeClient = `
   if(join)join.childNodes[0].textContent=d.join+' ';
 
   const sign=document.querySelector('[data-open="login"]');
-  if(sign&&sign.textContent.trim()==='Sign in')sign.textContent=d.signin;
+  if(sign)sign.textContent=d.signin;
 
   localStorage.setItem('frontier_language',lang);
  }
@@ -862,19 +870,24 @@ const upgradeClient = `
    '</form>'+
   '</div>';
 
+ // Do not add a second Clans link if index.html already contains one.
  const nav=$('#nav');
 
- if(nav){
+ if(nav && !nav.querySelector('a[href="#clans"]')){
   const a=document.createElement('a');
   a.href='#clans';
   a.className='nav-link';
-  a.textContent='Clans';
+  a.textContent=(langs[localStorage.getItem('frontier_language')||'en']||langs.en).clans;
   nav.append(a);
  }
 
  const main=document.querySelector('main');
 
- if(main)main.append(section);
+ if(main && !document.querySelector('#clans')){
+  main.append(section);
+ }
+
+ translate(sel.value);
 
  const token=()=>localStorage.getItem('frontier_token')||'';
 
@@ -1006,6 +1019,11 @@ const upgradeClient = `
   const title=$('#modalTitle');
   const intro=$('#modalIntro');
   const content=$('#modalContent');
+
+  if(!modal || !title || !intro || !content){
+   alert('The administrator panel could not open because its modal elements are missing from index.html.');
+   return;
+  }
 
   modal.classList.add('open');
   modal.setAttribute('aria-hidden','false');
@@ -1267,6 +1285,7 @@ const upgradeClient = `
  clans();
 
 })();`;
+
 app.use((err, req, res, next) => {
   console.error(err);
   res.status(500).json({
