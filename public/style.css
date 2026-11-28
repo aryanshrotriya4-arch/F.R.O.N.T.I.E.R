@@ -94,3 +94,534 @@
   pointer-events: none;
 }
 .frontier-clan-front h3,
+
+/* =========================================================
+   F.R.O.N.T.I.E.R — CLAN CARDS, REQUEST PANELS & ADMIN UI
+   ========================================================= */
+
+:root {
+  --frontier-gold: #d6b56e;
+  --frontier-gold-light: #f0d69a;
+  --frontier-panel: #151a20;
+  --frontier-panel-deep: #0d1116;
+  --frontier-border: #37352e;
+}
+
+/* ---------- CLAN SECTION ---------- */
+
+#clans {
+  position: relative;
+  padding: 90px 7% !important;
+  background:
+    radial-gradient(ellipse at 15% 0%, rgba(214,181,110,.09), transparent 45%),
+    linear-gradient(145deg, #11151a, #0b0e12) !important;
+  border-top: 1px solid #353126;
+  border-bottom: 1px solid #353126;
+}
+
+#clans .section-title-row h2 {
+  color: #f0eee7;
+}
+
+#clans .section-title-row h2 em {
+  color: var(--frontier-gold);
+}
+
+#frontierClanList {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 25px !important;
+  perspective: 1400px;
+  margin: 35px 0 !important;
+}
+
+/* ---------- FLIPPING CLAN CARDS ---------- */
+
+.frontier-clan-card {
+  min-height: 330px;
+  height: 330px;
+  perspective: 1400px;
+  position: relative;
+  cursor: default;
+}
+
+.frontier-clan-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 330px;
+  transform-style: preserve-3d;
+  transition: transform .85s cubic-bezier(.2,.75,.2,1);
+}
+
+.frontier-clan-card.is-flipped .frontier-clan-inner {
+  transform: rotateY(180deg);
+}
+
+.frontier-clan-face {
+  position: absolute;
+  inset: 0;
+  min-height: 330px;
+  height: 100%;
+  padding: 27px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  overflow: hidden;
+
+  background:
+    radial-gradient(circle at 100% 0%, rgba(214,181,110,.11), transparent 45%),
+    linear-gradient(145deg, #1c2229, #101419);
+
+  border: 1px solid #454033;
+  border-radius: 5px;
+
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+
+  box-shadow: 0 15px 40px rgba(0,0,0,.3);
+  transition: border-color .3s, box-shadow .3s;
+}
+
+.frontier-clan-card:hover .frontier-clan-face {
+  border-color: var(--frontier-gold);
+  box-shadow: 0 18px 45px rgba(0,0,0,.45);
+}
+
+.frontier-clan-face::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 3px;
+  height: 100%;
+  background: linear-gradient(
+    to bottom,
+    var(--frontier-gold),
+    transparent 85%
+  );
+  opacity: .8;
+}
+
+.frontier-clan-face h3 {
+  font-family: var(--serif);
+  font-size: 27px;
+  font-weight: 500;
+  color: var(--frontier-gold-light);
+  margin: 20px 0 12px;
+}
+
+.frontier-clan-face p {
+  color: #b2b8bd;
+  font-size: 12px;
+  line-height: 1.85;
+}
+
+.frontier-clan-face .tag {
+  color: var(--frontier-gold);
+  border: 1px solid rgba(214,181,110,.35);
+  padding: 7px 10px;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+}
+
+.frontier-clan-back {
+  transform: rotateY(180deg);
+  background:
+    radial-gradient(circle at 100% 0%, rgba(214,181,110,.15), transparent 50%),
+    linear-gradient(145deg, #252319, #11151a);
+  border-color: #a98b50;
+}
+
+.frontier-clan-back h3 {
+  font-size: 25px;
+}
+
+.frontier-clan-foot {
+  width: 100%;
+  margin-top: auto;
+  padding-top: 15px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+}
+
+.frontier-clan-foot .muted {
+  width: 100%;
+  font-size: 10px;
+  margin-bottom: 5px;
+}
+
+.frontier-clan-foot .btn {
+  font-size: 9px;
+  padding: 10px 13px;
+}
+
+.frontier-clan-hint {
+  color: var(--frontier-gold);
+  font: 9px var(--mono);
+  letter-spacing: 1.5px;
+  margin-top: 15px;
+}
+
+/* ---------- CLAN PROPOSAL / REQUEST PANEL ---------- */
+
+#clans > .panel {
+  position: relative;
+  max-width: 760px !important;
+  margin: 55px auto 0;
+  padding: 36px !important;
+  overflow: hidden;
+
+  background:
+    radial-gradient(circle at 100% 0%, rgba(214,181,110,.09), transparent 45%),
+    linear-gradient(145deg, #1b2026, #101419) !important;
+
+  border: 1px solid #5b4b2c !important;
+  border-radius: 5px;
+  box-shadow: 0 20px 60px rgba(0,0,0,.25);
+}
+
+#clans > .panel::before {
+  content: "COMMUNITY DEVELOPMENT / REQUEST FORM";
+  display: block;
+  color: var(--frontier-gold);
+  font: 9px var(--mono);
+  letter-spacing: 2px;
+  padding-bottom: 17px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid #38342a;
+}
+
+#clans > .panel h3 {
+  font: 29px var(--serif);
+  color: #f0eee7;
+  margin: 0 0 22px;
+}
+
+#frontierClanForm {
+  display: grid;
+  gap: 8px;
+}
+
+#frontierClanForm .field,
+#frontierClanForm .field label {
+  width: 100%;
+}
+
+#frontierClanForm input,
+#frontierClanForm textarea {
+  background: #0b0f13 !important;
+  border: 1px solid #383e43 !important;
+  color: #f0eee7 !important;
+  padding: 15px !important;
+  border-radius: 2px !important;
+  font: 12px var(--sans) !important;
+  transition: border-color .25s, box-shadow .25s;
+}
+
+#frontierClanForm input:focus,
+#frontierClanForm textarea:focus {
+  border-color: var(--frontier-gold) !important;
+  box-shadow: 0 0 0 3px rgba(214,181,110,.08);
+}
+
+#frontierClanForm textarea {
+  min-height: 125px;
+  resize: vertical;
+}
+
+#frontierClanForm button {
+  margin-top: 12px;
+  padding: 15px 22px;
+  letter-spacing: 1px;
+}
+
+/* ---------- ADMIN LOGIN PANEL ---------- */
+
+.frontier-admin-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(3,5,7,.88);
+  backdrop-filter: blur(12px);
+  animation: fadeIn .25s ease;
+}
+
+.frontier-admin-box {
+  width: min(470px, 100%);
+  padding: 38px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(214,181,110,.12), transparent 45%),
+    linear-gradient(145deg, #1c2228, #0d1116);
+  border: 1px solid #8e7545;
+  border-radius: 4px;
+  box-shadow: 0 30px 100px #000c;
+  animation: modalIn .35s ease;
+}
+
+.frontier-admin-box h2 {
+  font: 34px var(--serif);
+  color: var(--frontier-gold-light);
+}
+
+.frontier-admin-box p {
+  color: #aab1b6;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.frontier-admin-box input {
+  width: 100%;
+  padding: 15px;
+  margin: 12px 0 18px;
+  background: #090d11;
+  color: white;
+  border: 1px solid #454b50;
+  outline: none;
+}
+
+.frontier-admin-box input:focus {
+  border-color: var(--frontier-gold);
+}
+
+.frontier-admin-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ---------- ADMIN DASHBOARD ---------- */
+
+#modalBackdrop:has(#frontierAdminBody) .modal {
+  width: min(1050px, 96vw);
+  max-height: 92vh;
+  padding: 38px;
+  background:
+    radial-gradient(ellipse at 100% 0%, rgba(214,181,110,.07), transparent 45%),
+    #101419;
+  border: 1px solid #79643c;
+  box-shadow: 0 30px 100px #000c;
+}
+
+#modalBackdrop:has(#frontierAdminBody) .modal h2 {
+  font-size: 36px;
+  color: var(--frontier-gold-light);
+}
+
+#modalBackdrop:has(#frontierAdminBody) .modal-intro {
+  font-size: 12px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #34332d;
+}
+
+/* Dashboard navigation tabs */
+
+#modalContent > div:first-child:has([data-admin-tab]) {
+  display: flex !important;
+  flex-wrap: wrap;
+  gap: 9px !important;
+  padding: 15px;
+  margin: 20px 0 25px !important;
+  background: #0b0f13;
+  border: 1px solid #39352c;
+}
+
+#modalContent [data-admin-tab] {
+  padding: 11px 16px;
+  color: #c5c7c5;
+  background: #171c21;
+  border: 1px solid #3c4144;
+  font: 9px var(--mono);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  transition: .25s;
+}
+
+#modalContent [data-admin-tab]:hover,
+#modalContent [data-admin-tab]:focus {
+  color: #17140e;
+  background: var(--frontier-gold);
+  border-color: var(--frontier-gold);
+}
+
+/* Dashboard overview statistics */
+
+#frontierAdminBody > .feature-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 14px;
+}
+
+#frontierAdminBody > .feature-grid .panel {
+  min-height: 135px;
+  padding: 23px !important;
+  background: linear-gradient(145deg, #1d2329, #101419) !important;
+  border: 1px solid #49402f;
+  position: relative;
+  overflow: hidden;
+}
+
+#frontierAdminBody > .feature-grid .panel h2 {
+  font: 39px var(--serif);
+  color: var(--frontier-gold-light);
+  margin-top: 18px;
+}
+
+/* Application, submission and request cards */
+
+#frontierAdminBody .admin-row {
+  position: relative;
+  padding: 23px;
+  margin: 13px 0;
+  background:
+    linear-gradient(110deg, rgba(214,181,110,.045), transparent 65%),
+    #151a20;
+  border: 1px solid #343a3e;
+  border-left: 3px solid #8b7447;
+  transition: border-color .25s, transform .25s;
+}
+
+#frontierAdminBody .admin-row:hover {
+  border-color: #a98b50;
+  transform: translateY(-2px);
+}
+
+#frontierAdminBody .admin-row h4 {
+  color: #eeeae0;
+  font: 20px var(--serif);
+  margin: 12px 0;
+}
+
+#frontierAdminBody .admin-row p {
+  color: #a9b0b5;
+  font-size: 11px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+#frontierAdminBody .admin-row .tag {
+  display: inline-block;
+  color: var(--frontier-gold);
+  border: 1px solid #5b4b2c;
+  padding: 6px 9px;
+  font: 9px var(--mono);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+#frontierAdminBody .admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px solid #30363a;
+}
+
+#frontierAdminBody .admin-actions .btn {
+  padding: 10px 15px;
+  font-size: 9px;
+}
+
+/* Statement publishing panel */
+
+#frontierStatementForm {
+  display: grid;
+  gap: 13px;
+  padding: 28px !important;
+  margin-bottom: 28px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(214,181,110,.09), transparent 45%),
+    #171c21 !important;
+  border: 1px solid #655333;
+}
+
+#frontierStatementForm h3 {
+  color: var(--frontier-gold-light);
+  font: 25px var(--serif) !important;
+  margin: 0 0 8px;
+}
+
+#frontierStatementForm input,
+#frontierStatementForm textarea,
+#frontierStatementForm select {
+  width: 100%;
+  padding: 14px;
+  color: #eee;
+  background: #0b0f13;
+  border: 1px solid #41474c;
+  outline: none;
+  font: 12px var(--sans);
+}
+
+#frontierStatementForm input:focus,
+#frontierStatementForm textarea:focus,
+#frontierStatementForm select:focus {
+  border-color: var(--frontier-gold);
+}
+
+#frontierStatementForm textarea {
+  min-height: 130px;
+}
+
+/* Admin panel scrollbar */
+
+#modalBackdrop:has(#frontierAdminBody) .modal::-webkit-scrollbar {
+  width: 7px;
+}
+
+#modalBackdrop:has(#frontierAdminBody) .modal::-webkit-scrollbar-thumb {
+  background: #806a40;
+}
+
+/* ---------- RESPONSIVE ---------- */
+
+@media (max-width: 700px) {
+  #clans {
+    padding: 65px 5% !important;
+  }
+
+  #frontierClanList {
+    grid-template-columns: 1fr;
+  }
+
+  #clans > .panel {
+    padding: 23px !important;
+  }
+
+  #modalBackdrop:has(#frontierAdminBody) .modal {
+    width: 100%;
+    max-height: 95vh;
+    padding: 23px 17px;
+  }
+
+  #frontierAdminBody > .feature-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .frontier-admin-box {
+    padding: 26px;
+  }
+
+  .frontier-clan-card,
+  .frontier-clan-inner,
+  .frontier-clan-face {
+    min-height: 320px;
+    height: 320px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frontier-clan-inner,
+  .frontier-clan-face,
+  #frontierAdminBody .admin-row {
+    transition: none !important;
+  }
+}
+
