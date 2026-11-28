@@ -1267,7 +1267,6 @@ const upgradeClient = `
  clans();
 
 })();`;
-
 app.use((err, req, res, next) => {
   console.error(err);
   res.status(500).json({
@@ -1278,9 +1277,11 @@ app.use((err, req, res, next) => {
 const port = process.env.PORT || 3000;
 
 init()
-  .then(() => app.listen(port, () =>
-    console.log("F.R.O.N.T.I.E.R running on " + port);
-  ))
+  .then(() => {
+    app.listen(port, () => {
+      console.log("F.R.O.N.T.I.E.R running on " + port);
+    });
+  })
   .catch(e => {
     console.error('Database setup failed:', e);
     process.exit(1);
