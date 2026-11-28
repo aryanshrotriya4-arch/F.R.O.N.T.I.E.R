@@ -1279,7 +1279,7 @@ const port = process.env.PORT || 3000;
 
 init()
   .then(() => app.listen(port, () =>
-    console.log(\`F.R.O.N.T.I.E.R running on \${port}\`)
+    console.log(\`F.R.O.N.T.I.E.R running on ${port}`)
   ))
   .catch(e => {
     console.error('Database setup failed:', e);
