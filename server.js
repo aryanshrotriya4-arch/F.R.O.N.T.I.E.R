@@ -828,6 +828,352 @@ app.delete('/api/admin/statement/:id', adminAuth, asyncRoute(async (req, res) =>
   res.json({ message: 'Statement deleted.' });
 }));
 
+/* ==========================================
+   F.R.O.N.T.I.E.R — LIVE DEBATE ROOMS
+   ========================================== */
+
+// Public room list.
+app.get('/api/debate-rooms', asyncRoute(async (req, res) => {
+  const result = await pool.query(`
+    SELECT
+      r.id,
+      r.title,
+      r.description,
+      COUNT(m.id)::int AS message_count
+    FROM debate_rooms r
+    LEFT JOIN debate_messages m
+      ON m.room_id = r.id
+      AND m.status = 'visible'
+    WHERE r.status = 'open'
+    GROUP BY r.id
+    ORDER BY r.id
+  `);
+
+  res.json(result.rows);
+}));
+
+
+// Fetch messages. Only approved members can enter a room.
+app.get('/api/debate-rooms/:roomId/messages',
+  memberAuth,
+  asyncRoute(async (req, res) => {
+
+    const account = await pool.query(
+      'SELECT status FROM members WHERE id=$1',
+      [req.member.id]
+    );
+
+    if (!account.rows[0] || account.rows[0].status !== 'approved') {
+      return res.status(403).json({
+        error: 'An active approved membership is required.'
+      });
+    }
+
+    const roomId = Number(req.params.roomId);
+
+    if (!Number.isInteger(roomId) || roomId < 1) {
+      return res.status(400).json({ error: 'Invalid debate room.' });
+    }
+
+    const room = await pool.query(
+      "SELECT id FROM debate_rooms WHERE id=$1 AND status='open'",
+      [roomId]
+    );
+
+    if (!room.rows[0]) {
+      return res.status(404).json({ error: 'Debate room not found.' });
+    }
+
+    const result = await pool.query(`
+      SELECT
+        dm.id,
+        dm.body,
+        dm.created_at,
+        m.display_name,
+        (dm.member_id = $2) AS is_mine
+      FROM debate_messages dm
+      JOIN members m ON m.id = dm.member_id
+      WHERE dm.room_id = $1
+        AND dm.status = 'visible'
+      ORDER BY dm.created_at DESC
+      LIMIT 80
+    `, [roomId, req.member.id]);
+
+    res.json(result.rows.reverse());
+  })
+);
+
+
+// Post a message.
+app.post('/api/debate-rooms/:roomId/messages',
+  memberAuth,
+  asyncRoute(async (req, res) => {
+
+    const account = await pool.query(
+      'SELECT status FROM members WHERE id=$1',
+      [req.member.id]
+    );
+
+    if (!account.rows[0] || account.rows[0].status !== 'approved') {
+      return res.status(403).json({
+        error: 'An active approved membership is required.'
+      });
+    }
+
+    const roomId = Number(req.params.roomId);
+    const body = String(req.body?.body || '').trim();
+
+    if (!Number.isInteger(roomId) || roomId < 1) {
+      return res.status(400).json({ error: 'Invalid room.' });
+    }
+
+    if (!body || body.length > 700) {
+      return res.status(400).json({
+        error: 'Messages must contain 1–700 characters.'
+      });
+    }
+
+    // Do not allow contact details or external links in live chat.
+    const hasEmail =
+      /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i.test(body);
+
+    const hasLink =
+      /\b(?:https?:\/\/|www\.)\S+/i.test(body);
+
+    const phoneCandidates =
+      body.match(/\+?\d[\d\s().-]{7,}\d/g) || [];
+
+    const hasPhone = phoneCandidates.some(
+      value => value.replace(/\D/g, '').length >= 10
+    );
+
+    if (hasEmail || hasPhone) {
+      return res.status(400).json({
+        error: 'For your privacy, do not share email addresses or phone numbers.'
+      });
+    }
+
+    if (hasLink) {
+      return res.status(400).json({
+        error: 'External links are not permitted in live chat.'
+      });
+    }
+
+    const room = await pool.query(
+      "SELECT id FROM debate_rooms WHERE id=$1 AND status='open'",
+      [roomId]
+    );
+
+    if (!room.rows[0]) {
+      return res.status(404).json({ error: 'Debate room not found.' });
+    }
+
+    // Rate limit: maximum 8 messages per minute,
+    // with a minimum gap of 1.8 seconds.
+    const recent = await pool.query(`
+      SELECT
+        COUNT(*)::int AS total,
+        MAX(created_at) AS latest
+      FROM debate_messages
+      WHERE member_id=$1
+        AND created_at > NOW() - INTERVAL '1 minute'
+    `, [req.member.id]);
+
+    if (recent.rows[0].total >= 8) {
+      return res.status(429).json({
+        error: 'You have reached the message limit. Please take a short break.'
+      });
+    }
+
+    if (
+      recent.rows[0].latest &&
+      Date.now() - new Date(recent.rows[0].latest).getTime() < 1800
+    ) {
+      return res.status(429).json({
+        error: 'Please wait a moment before sending another message.'
+      });
+    }
+
+    const result = await pool.query(`
+      INSERT INTO debate_messages(room_id, member_id, body)
+      VALUES($1, $2, $3)
+      RETURNING id, body, created_at
+    `, [roomId, req.member.id, body]);
+
+    res.status(201).json({
+      message: 'Message posted.',
+      data: result.rows[0]
+    });
+  })
+);
+
+
+// Report a message.
+app.post('/api/debate-messages/:messageId/report',
+  memberAuth,
+  asyncRoute(async (req, res) => {
+
+    const account = await pool.query(
+      'SELECT status FROM members WHERE id=$1',
+      [req.member.id]
+    );
+
+    if (!account.rows[0] || account.rows[0].status !== 'approved') {
+      return res.status(403).json({
+        error: 'An active approved membership is required.'
+      });
+    }
+
+    const messageId = Number(req.params.messageId);
+
+    const allowedReasons = [
+      'harassment',
+      'spam',
+      'personal_info',
+      'other'
+    ];
+
+    const reason = String(req.body?.reason || '');
+
+    if (!Number.isInteger(messageId) || messageId < 1 ||
+        !allowedReasons.includes(reason)) {
+      return res.status(400).json({
+        error: 'Choose a valid report reason.'
+      });
+    }
+
+    const message = await pool.query(
+      'SELECT member_id FROM debate_messages WHERE id=$1 AND status=$2',
+      [messageId, 'visible']
+    );
+
+    if (!message.rows[0]) {
+      return res.status(404).json({ error: 'Message not found.' });
+    }
+
+    if (Number(message.rows[0].member_id) === Number(req.member.id)) {
+      return res.status(400).json({
+        error: 'You cannot report your own message.'
+      });
+    }
+
+    const result = await pool.query(`
+      INSERT INTO debate_reports(message_id, reporter_member_id, reason)
+      VALUES($1, $2, $3)
+      ON CONFLICT(message_id, reporter_member_id) DO NOTHING
+      RETURNING id
+    `, [messageId, req.member.id, reason]);
+
+    if (!result.rowCount) {
+      return res.status(409).json({
+        error: 'You have already reported this message.'
+      });
+    }
+
+    res.status(201).json({
+      message: 'Report sent to the moderation team.'
+    });
+  })
+);
+
+
+// Administrator: list pending reports.
+app.get('/api/admin/debate-reports',
+  adminAuth,
+  asyncRoute(async (req, res) => {
+
+    const result = await pool.query(`
+      SELECT
+        r.id AS report_id,
+        r.reason,
+        r.created_at,
+        dm.id AS message_id,
+        dm.body AS message_body,
+        dm.status AS message_status,
+        room.title AS room_title,
+        author.display_name AS author_name,
+        reporter.display_name AS reporter_name
+      FROM debate_reports r
+      JOIN debate_messages dm ON dm.id = r.message_id
+      JOIN debate_rooms room ON room.id = dm.room_id
+      JOIN members author ON author.id = dm.member_id
+      JOIN members reporter ON reporter.id = r.reporter_member_id
+      WHERE r.status = 'pending'
+      ORDER BY r.created_at DESC
+      LIMIT 100
+    `);
+
+    res.json(result.rows);
+  })
+);
+
+
+// Administrator: hide or restore a message.
+app.post('/api/admin/debate-message-review',
+  adminAuth,
+  asyncRoute(async (req, res) => {
+
+    const { messageId, decision } = req.body || {};
+
+    if (!['hidden', 'visible'].includes(decision)) {
+      return res.status(400).json({
+        error: 'Invalid moderation decision.'
+      });
+    }
+
+    const result = await pool.query(
+      'UPDATE debate_messages SET status=$1 WHERE id=$2 RETURNING id, status',
+      [decision, messageId]
+    );
+
+    if (!result.rows[0]) {
+      return res.status(404).json({ error: 'Message not found.' });
+    }
+
+    if (decision === 'hidden') {
+      await pool.query(
+        "UPDATE debate_reports SET status='actioned' WHERE message_id=$1 AND status='pending'",
+        [messageId]
+      );
+    }
+
+    res.json({
+      message: 'Message moderation updated.',
+      data: result.rows[0]
+    });
+  })
+);
+
+
+// Administrator: dismiss a report or mark it handled.
+app.post('/api/admin/debate-report-review',
+  adminAuth,
+  asyncRoute(async (req, res) => {
+
+    const { reportId, decision } = req.body || {};
+
+    if (!['dismissed', 'actioned'].includes(decision)) {
+      return res.status(400).json({
+        error: 'Invalid report decision.'
+      });
+    }
+
+    const result = await pool.query(
+      'UPDATE debate_reports SET status=$1 WHERE id=$2 RETURNING id, status',
+      [decision, reportId]
+    );
+
+    if (!result.rows[0]) {
+      return res.status(404).json({ error: 'Report not found.' });
+    }
+
+    res.json({
+      message: 'Report reviewed.'
+    });
+  })
+);
+
+
 // The upgrade UI is served from this same server.js.
 
 app.get('/frontier-upgrades.js', (req, res) => {
