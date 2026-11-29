@@ -1,0 +1,260 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0b0d10">
+
+  <meta name="description"
+    content="F.R.O.N.T.I.E.R — an independent student forum for thought, criticism and debate.">
+
+  <title>F.R.O.N.T.I.E.R — Question Everything</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700;800&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="/style.css">
+</head>
+
+<body data-page="membership">
+
+  <div class="grain"></div>
+  <div class="cursor-glow" id="cursorGlow"></div>
+
+  <header class="topbar">
+
+    <a class="brand" href="/index.html">
+      <span class="brand-mark">F.</span>
+      <span>
+        F.R.O.N.T.I.E.R
+        <small>THE STUDENT CRITICS' FORUM</small>
+      </span>
+    </a>
+
+    <nav id="nav">
+      <a href="/index.html" class="nav-link" data-i18n="home">Home</a>
+      <a href="/polls.html" class="nav-link" data-i18n="polls">Polls</a>
+      <a href="/forum.html" class="nav-link" data-i18n="forum">Forum</a>
+      <a href="/debates.html" class="nav-link" data-i18n="debates">Debates</a>
+      <a href="/board.html" class="nav-link" data-i18n="board">The Board</a>
+      <a href="/archive.html" class="nav-link" data-i18n="archive">Archive</a>
+      <a href="/clans.html" class="nav-link" data-i18n="clans">Clans</a>
+      <a href="/membership.html" class="nav-link" data-i18n="membership">Membership</a>
+      <a href="/administration.html" class="nav-link" data-i18n="administration">Administration</a>
+    </nav>
+
+    <div class="top-actions">
+
+      <select data-language aria-label="Choose language">
+        <option value="en">EN</option>
+        <option value="hi">HI</option>
+        <option value="fr">FR</option>
+        <option value="de">DE</option>
+      </select>
+
+      <button class="btn btn-quiet magnetic" data-open="login">
+        Sign in
+      </button>
+
+      <button class="btn btn-gold magnetic" data-open="join">
+        Become a member <span>↗</span>
+      </button>
+
+      <button class="menu-toggle" id="menuToggle" aria-label="Open menu">
+        ☰
+      </button>
+
+    </div>
+
+  </header>
+
+  <main>
+
+    
+<section class="section">
+
+  <div class="section-head">
+    <span class="eyebrow">08 / MEMBERSHIP</span>
+    <span class="head-rule"></span>
+    <span class="muted mono">BECOME PART OF FRONTIER</span>
+  </div>
+
+  <div class="manifesto-intro">
+
+    <h2>
+      More than a name.<br>
+      <em>A community.</em>
+    </h2>
+
+    <p>
+      Membership allows approved students to contribute,
+      vote in polls, propose debates and participate in clans.
+    </p>
+
+  </div>
+
+  <div class="feature-grid">
+
+    <article class="panel">
+
+      <span class="tag tag-gold">NEW MEMBERS</span>
+
+      <h3 style="font:30px var(--serif);margin-top:25px;">
+        Apply to join.
+      </h3>
+
+      <p class="muted">
+        Submit your application for review by the administration.
+        Approved members receive a unique F.R.O.N.T.I.E.R
+        membership ID.
+      </p>
+
+      <button class="btn btn-gold" data-open="join">
+        Apply for membership ↗
+      </button>
+
+    </article>
+
+    <article class="panel">
+
+      <span class="tag">EXISTING MEMBERS</span>
+
+      <h3 style="font:30px var(--serif);margin-top:25px;">
+        Welcome back.
+      </h3>
+
+      <p class="muted">
+        Sign in to access your membership account and
+        participate in the community.
+      </p>
+
+      <button class="btn btn-outline" data-open="login">
+        Sign in ↗
+      </button>
+
+    </article>
+
+  </div>
+
+  <div class="section-title-row" style="margin-top:65px;">
+    <h2>Membership <em>principles.</em></h2>
+  </div>
+
+  <div class="acronym-grid">
+
+    <article class="acronym-card">
+      <b>01</b>
+      <div>
+        <h3>Respect</h3>
+        <p>Disagree with arguments without attacking people.</p>
+      </div>
+    </article>
+
+    <article class="acronym-card">
+      <b>02</b>
+      <div>
+        <h3>Honesty</h3>
+        <p>Represent evidence and sources responsibly.</p>
+      </div>
+    </article>
+
+    <article class="acronym-card">
+      <b>03</b>
+      <div>
+        <h3>Curiosity</h3>
+        <p>Remain open to new information and perspectives.</p>
+      </div>
+    </article>
+
+    <article class="acronym-card">
+      <b>04</b>
+      <div>
+        <h3>Responsibility</h3>
+        <p>Use the platform constructively and thoughtfully.</p>
+      </div>
+    </article>
+
+  </div>
+
+</section>
+
+
+  </main>
+
+  <footer>
+
+    <a class="brand footer-brand" href="/index.html">
+      <span class="brand-mark">F.</span>
+      <span>
+        F.R.O.N.T.I.E.R
+        <small>THE STUDENT CRITICS' FORUM</small>
+      </span>
+    </a>
+
+    <p>Question everything. Accept nothing without reason.</p>
+
+    <div class="footer-links">
+      <button data-open="login">Member portal</button>
+      <button data-open="admin">Administration</button>
+      <a href="/index.html#manifesto">Our principles ↑</a>
+    </div>
+
+    <span class="copyright">
+      © 2026 F.R.O.N.T.I.E.R · BUILT FOR THOUGHTFUL STUDENT VOICES
+    </span>
+
+  </footer>
+
+  <div class="modal-backdrop" id="modalBackdrop" aria-hidden="true">
+
+    <section class="modal" role="dialog" aria-modal="true"
+      aria-labelledby="modalTitle">
+
+      <button class="modal-close" id="modalClose" aria-label="Close">
+        ×
+      </button>
+
+      <div class="modal-kicker">
+        F.R.O.N.T.I.E.R / MEMBERSHIP OFFICE
+      </div>
+
+      <h2 id="modalTitle">Become a <em>member.</em></h2>
+
+      <p class="modal-intro" id="modalIntro">
+        Welcome to F.R.O.N.T.I.E.R.
+      </p>
+
+      <div id="modalContent"></div>
+
+    </section>
+
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <button class="back-top" id="backTop" aria-label="Back to top">
+    ↑
+  </button>
+
+  <script>
+    (() => {
+      const page = document.body.dataset.page;
+
+      document.querySelectorAll('#nav a').forEach(link => {
+        const file = link.getAttribute('href').split('/').pop().replace('.html', '');
+        const current = page === 'home' ? 'index' : page;
+
+        if (file === current) {
+          link.classList.add('active');
+        }
+      });
+    })();
+  </script>
+
+  <script src="/app.js" defer></script>
+
+</body>
+</html>
