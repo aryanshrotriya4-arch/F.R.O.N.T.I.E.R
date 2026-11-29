@@ -110,7 +110,67 @@ async function init() {
       created_at TIMESTAMPTZ DEFAULT NOW(),
       UNIQUE(clan_id, member_id)
     );
+    
+CREATE TABLE IF NOT EXISTS admin_request_keys (
+  request_id TEXT PRIMARY KEY,
+  action TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS debate_rooms (
+  id SERIAL PRIMARY KEY,
+  title TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS debate_messages (
+  id SERIAL PRIMARY KEY,
+  room_id INTEGER REFERENCES debate_rooms(id) ON DELETE CASCADE,
+  member_id INTEGER REFERENCES members(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'visible',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS debate_messages_room_time_idx
+ON debate_messages(room_id, created_at);
+
+CREATE TABLE IF NOT EXISTS debate_reports (
+  id SERIAL PRIMARY KEY,
+  message_id INTEGER REFERENCES debate_messages(id) ON DELETE CASCADE,
+  reporter_member_id INTEGER REFERENCES members(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE(message_id, reporter_member_id)
+);
   `);
+  
+await pool.query(`
+  INSERT INTO debate_rooms (title, description)
+  SELECT seed.title, seed.description
+  FROM (VALUES
+    (
+      'Enron: Who should have caught the warning signs?',
+      'Accounting, oversight and responsibility after the Enron collapse.'
+    ),
+    (
+      'Theranos: When does ambition become deception?',
+      'Innovation, scientific evidence, investor claims and accountability.'
+    ),
+    (
+      'Dieselgate: How should companies prove their claims?',
+      'Environmental standards, testing and consumer trust.'
+    ),
+    (
+      'AI in the classroom: Where is the line?',
+      'Academic integrity, technology and the future of education.'
+    )
+  ) AS seed(title, description)
+  WHERE NOT EXISTS (SELECT 1 FROM debate_rooms);
+`);
 
   const p = await pool.query('SELECT COUNT(*) FROM polls');
 
@@ -500,21 +560,68 @@ app.post('/api/admin/publish', adminAuth, asyncRoute(async (req, res) => {
   res.json({ message: 'Updated.' });
 }));
 
-app.post('/api/admin/statements', adminAuth, asyncRoute(async (req, res) => {
-  const { title, body, category, author } = req.body || {};
 
-  if (!title || !body || !['Week', 'Year', 'All Time'].includes(category)) {
+app.post('/api/admin/statements', adminAuth, asyncRoute(async (req, res) => {
+  const { title, body, category, author, requestId } = req.body || {};
+
+  if (
+    !title ||
+    !body ||
+    !['Week', 'Year', 'All Time'].includes(category) ||
+    !requestId ||
+    !/^[A-Za-z0-9_-]{12,100}$/.test(requestId)
+  ) {
     return res.status(400).json({
-      error: 'Complete all statement fields.'
+      error: 'Complete the statement fields and submit a valid request ID.'
     });
   }
 
-  await pool.query(
-    'INSERT INTO statements(title, body, category, author) VALUES($1, $2, $3, $4)',
-    [title, body, category, author || 'F.R.O.N.T.I.E.R Editorial Desk']
-  );
+  const client = await pool.connect();
 
-  res.json({ message: 'Statement published.' });
+  try {
+    await client.query('BEGIN');
+
+    const reserved = await client.query(
+      `INSERT INTO admin_request_keys(request_id, action)
+       VALUES($1, 'statement-create')
+       ON CONFLICT(request_id) DO NOTHING
+       RETURNING request_id`,
+      [requestId]
+    );
+
+    if (reserved.rowCount === 0) {
+      await client.query('ROLLBACK');
+
+      return res.json({
+        message: 'This statement has already been processed.',
+        duplicate: true
+      });
+    }
+
+    await client.query(
+      `INSERT INTO statements(title, body, category, author)
+       VALUES($1, $2, $3, $4)`,
+      [
+        String(title).trim(),
+        String(body).trim(),
+        category,
+        String(author || 'F.R.O.N.T.I.E.R Editorial Desk').trim()
+      ]
+    );
+
+    await client.query('COMMIT');
+
+    res.status(201).json({
+      message: 'Statement published successfully.'
+    });
+
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+
+  } finally {
+    client.release();
+  }
 }));
 
 app.post('/api/admin/board', adminAuth, asyncRoute(async (req, res) => {
