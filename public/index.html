@@ -39,19 +39,27 @@
       </span>
     </a>
 
-    <nav id="nav" aria-label="Main navigation">
-      <a href="#home" class="nav-link active">Home</a>
-      <a href="#polls" class="nav-link">Polls</a>
-      <a href="#forum" class="nav-link">Forum</a>
-      <a href="#debates" class="nav-link">Debates</a>
-      <a href="#board" class="nav-link">The Board</a>
-      <a href="#clans" class="nav-link">Clans</a>
-      <a href="#archive" class="nav-link">Archive</a>
-      <a href="#membership" class="nav-link">Membership</a>
-      <button class="nav-link nav-admin" data-open="admin" type="button">Administration</button>
-    </nav>
+    
+<nav id="nav">
+  <a href="/index.html" class="nav-link active">Home</a>
+  <a href="/polls.html" class="nav-link">Polls</a>
+  <a href="/forum.html" class="nav-link">Forum</a>
+  <a href="/debates.html" class="nav-link">Debates</a>
+  <a href="/board.html" class="nav-link">The Board</a>
+  <a href="/archive.html" class="nav-link">Archive</a>
+  <a href="/clans.html" class="nav-link">Clans</a>
+  <a href="/membership.html" class="nav-link">Membership</a>
+  <a href="/administration.html" class="nav-link">Administration</a>
+</nav>
+
 
     <div class="top-actions">
+      <select data-language aria-label="Choose language">
+  <option value="en">EN</option>
+  <option value="hi">HI</option>
+  <option value="fr">FR</option>
+  <option value="de">DE</option>
+</select>
       <button class="btn btn-quiet magnetic" data-open="login">Sign in</button>
       <button class="btn btn-gold magnetic" data-open="join">
         Become a member <span>↗</span>
@@ -410,6 +418,44 @@
         </article>
       </div>
     </section>
+    
+<section class="section clans-section" id="clans">
+
+  <div class="section-head">
+    <span class="eyebrow">07 / THE COMMUNITY</span>
+    <span class="head-rule"></span>
+    <span class="muted mono">MEMBER COLLECTIVES</span>
+  </div>
+
+  <div class="section-title-row">
+    <h2>Find your <em>clan.</em></h2>
+    <span class="mono muted">IDEAS IN COMMON</span>
+  </div>
+
+  <p class="muted">
+    Find people who share your interests, exchange ideas,
+    and build a community around thoughtful discussion.
+  </p>
+
+  <div id="clanGrid" class="clan-grid">
+    <div class="empty-state">Loading clans...</div>
+  </div>
+
+  <div class="panel clan-proposal-panel">
+    <span class="eyebrow">BUILD A COMMUNITY</span>
+    <h3>Have an idea for a new clan?</h3>
+    <p class="muted">
+      Propose a community around science, literature, philosophy,
+      technology or any other meaningful interest.
+    </p>
+
+    <button class="btn btn-gold" data-open="clan">
+      Propose a clan ↗
+    </button>
+  </div>
+
+</section>
+
 
     <!-- MEMBERSHIP -->
     <section class="join-band section" id="membership">
