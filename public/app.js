@@ -1,1182 +1,1620 @@
-const express = require('express');
-const path = require('path');
-const fs = require('fs');
-const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
-const { Pool } = require('pg');
 
-const app = express();
-app.use(express.json({ limit: '30kb' }));
-app.use(express.static(path.join(__dirname, 'public'), { index: false }));
-
-app.get('/', (req, res, next) => {
-  fs.readFile(path.join(__dirname, 'public', 'index.html'), 'utf8', (err, html) => {
-    if (err) return next(err);
-    const tag = '<script src="/frontier-upgrades.js"></script>';
-    res.type('html').send(
-      html.includes(tag) ? html : html.replace('</body>', tag + '</body>')
-    );
-  });
-});
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: process.env.DATABASE_URL?.includes('localhost')
-    ? false
-    : { rejectUnauthorized: false }
-});
-
-const isProduction = process.env.NODE_ENV === 'production';
-
-// Never let the public production server start with predictable credentials.
-if (isProduction && (!process.env.JWT_SECRET || !process.env.ADMIN_KEY)) {
-  throw new Error('Set both JWT_SECRET and ADMIN_KEY in the hosting environment.');
-}
-
-const JWT_SECRET = process.env.JWT_SECRET || 'development-only-change-this-secret';
-const ADMIN_KEY = process.env.ADMIN_KEY || 'change-this-admin-key';
-
-async function init() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS members (
-      id SERIAL PRIMARY KEY,
-      member_code TEXT UNIQUE NOT NULL,
-      display_name TEXT NOT NULL,
-      email TEXT UNIQUE NOT NULL,
-      password_hash TEXT NOT NULL,
-      age_band TEXT NOT NULL,
-      reason TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending',
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    );
-
-    CREATE TABLE IF NOT EXISTS polls (
-      id SERIAL PRIMARY KEY,
-      question TEXT NOT NULL,
-      options JSONB NOT NULL,
-      active BOOLEAN DEFAULT TRUE,
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    );
-
-    CREATE TABLE IF NOT EXISTS votes (
-      id SERIAL PRIMARY KEY,
-      poll_id INTEGER REFERENCES polls(id) ON DELETE CASCADE,
-      member_id INTEGER REFERENCES members(id) ON DELETE CASCADE,
-      option_index INTEGER NOT NULL,
-      UNIQUE(poll_id, member_id)
-    );
-
-    CREATE TABLE IF NOT EXISTS submissions (
-      id SERIAL PRIMARY KEY,
-      member_id INTEGER REFERENCES members(id) ON DELETE SET NULL,
-      kind TEXT NOT NULL,
-      title TEXT NOT NULL,
-      body TEXT NOT NULL,
-      stance TEXT,
-      status TEXT DEFAULT 'pending',
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    );
-
-    CREATE TABLE IF NOT EXISTS board (
-      id SERIAL PRIMARY KEY,
-      display_name TEXT NOT NULL,
-      role TEXT NOT NULL,
-      description TEXT DEFAULT '',
-      sort_order INTEGER DEFAULT 0
-    );
-
-    CREATE TABLE IF NOT EXISTS statements (
-      id SERIAL PRIMARY KEY,
-      title TEXT NOT NULL,
-      body TEXT NOT NULL,
-      category TEXT NOT NULL,
-      author TEXT DEFAULT 'F.R.O.N.T.I.E.R Editorial Desk',
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    );
-
-    CREATE TABLE IF NOT EXISTS clans (
-      id SERIAL PRIMARY KEY,
-      name TEXT NOT NULL UNIQUE,
-      description TEXT NOT NULL,
-      topic TEXT NOT NULL DEFAULT 'General',
-      status TEXT NOT NULL DEFAULT 'pending',
-      created_by INTEGER REFERENCES members(id) ON DELETE SET NULL,
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    );
-
-    CREATE TABLE IF NOT EXISTS clan_requests (
-      id SERIAL PRIMARY KEY,
-      clan_id INTEGER REFERENCES clans(id) ON DELETE CASCADE,
-      member_id INTEGER REFERENCES members(id) ON DELETE CASCADE,
-      status TEXT NOT NULL DEFAULT 'pending',
-      created_at TIMESTAMPTZ DEFAULT NOW(),
-      UNIQUE(clan_id, member_id)
-    );
-  `);
-
-  const p = await pool.query('SELECT COUNT(*) FROM polls');
-
-  if (Number(p.rows[0].count) === 0) {
-    await pool.query(
-      'INSERT INTO polls(question, options) VALUES ($1, $2)',
-      [
-        'Should schools teach practical financial literacy as a compulsory subject?',
-        JSON.stringify([
-          'Absolutely — it is an essential life skill',
-          'Yes, but as an optional module',
-          'No — the curriculum is already crowded',
-          'Undecided'
-        ])
-      ]
-    );
-  }
-
-  const b = await pool.query('SELECT COUNT(*) FROM board');
-
-  if (Number(b.rows[0].count) === 0) {
-    await pool.query(
-      'INSERT INTO board(display_name, role, description, sort_order) VALUES ($1, $2, $3, 0)',
-      [
-        'Aryan Shrotriya',
-        'Founder',
-        'Founder of F.R.O.N.T.I.E.R; platform direction and editorial vision'
-      ]
-    );
-  }
-
-  await pool.query(
-    "UPDATE board SET display_name='Aryan Shrotriya', description='Founder of F.R.O.N.T.I.E.R; platform direction and editorial vision' WHERE role ILIKE 'Founder%' AND display_name='Founder / Administrator'"
-  );
-
-  const s = await pool.query('SELECT COUNT(*) FROM statements');
-
-  if (Number(s.rows[0].count) === 0) {
-    await pool.query(
-      'INSERT INTO statements(title, body, category, author) VALUES ($1, $2, $3, $4)',
-      [
-        'The value of a question',
-        'A confident opinion is not necessarily a correct one. The strength of an idea is measured by how well it withstands thoughtful questions.',
-        'All Time',
-        'F.R.O.N.T.I.E.R Editorial Desk'
-      ]
-    );
-  }
-}
-
-const asyncRoute = fn => (req, res, next) =>
-  Promise.resolve(fn(req, res, next)).catch(next);
-
-function memberAuth(req, res, next) {
-  const token = (req.headers.authorization || '').replace(/^Bearer /, '');
-
-  try {
-    req.member = jwt.verify(token, JWT_SECRET);
-    next();
-  } catch {
-    res.status(401).json({
-      error: 'Please sign in with an approved membership.'
-    });
-  }
-}
-
-function adminAuth(req, res, next) {
-  if (!ADMIN_KEY || req.headers['x-admin-key'] !== ADMIN_KEY) {
-    return res.status(403).json({
-      error: 'Administrator access denied.'
-    });
-  }
-
-  next();
-}
-
-app.get('/api/health', (req, res) =>
-  res.json({ ok: true, name: 'F.R.O.N.T.I.E.R' })
-);
-
-app.get('/api/public', asyncRoute(async (req, res) => {
-  const polls = await pool.query(
-    'SELECT * FROM polls WHERE active = TRUE ORDER BY created_at DESC LIMIT 5'
-  );
-
-  const pollData = await Promise.all(polls.rows.map(async p => {
-    const counts = await pool.query(
-      'SELECT option_index, COUNT(*)::int AS count FROM votes WHERE poll_id=$1 GROUP BY option_index',
-      [p.id]
-    );
-
-    const total = counts.rows.reduce((n, r) => n + r.count, 0);
-
-    return {
-      id: p.id,
-      question: p.question,
-      options: p.options,
-      total,
-      results: p.options.map(
-        (_, i) => counts.rows.find(r => r.option_index === i)?.count || 0
-      )
-    };
-  }));
-
-  const featured = await pool.query(
-    "SELECT id, title, body, created_at FROM submissions WHERE kind='forum' AND status='published' ORDER BY created_at DESC LIMIT 1"
-  );
-
-  const debates = await pool.query(
-    "SELECT id, title, body, stance, created_at FROM submissions WHERE kind='debate' AND status='published' ORDER BY created_at DESC LIMIT 8"
-  );
-
-  const boardRows = await pool.query(
-    'SELECT display_name, role, description FROM board ORDER BY sort_order, id'
-  );
-
-  const statements = await pool.query(
-    'SELECT id, title, body, category, author, created_at FROM statements ORDER BY created_at DESC LIMIT 30'
-  );
-
-  const clans = await pool.query(
-    "SELECT c.id, c.name, c.description, c.topic, COUNT(cr.id)::int AS members FROM clans c LEFT JOIN clan_requests cr ON cr.clan_id=c.id AND cr.status='approved' WHERE c.status='approved' GROUP BY c.id ORDER BY c.created_at DESC"
-  );
-
-  res.json({
-    polls: pollData,
-    featured: featured.rows[0] || null,
-    debates: debates.rows,
-    board: boardRows.rows,
-    statements: statements.rows,
-    clans: clans.rows
-  });
-}));
-app.post('/api/apply', asyncRoute(async (req, res) => {
-  const { displayName, email, password, ageBand, reason } = req.body || {};
-
-  if (!displayName || !email || !password || !ageBand || !reason) {
-    return res.status(400).json({ error: 'Please complete every field.' });
-  }
-
-  if (String(displayName).trim().length < 2 || String(displayName).length > 35) {
-    return res.status(400).json({ error: 'Display name must be 2–35 characters.' });
-  }
-
-  if (!/^\S+@\S+\.\S+$/.test(email) || String(password).length < 10 || String(password).length > 100) {
-    return res.status(400).json({ error: 'Enter a valid email and a password of at least 10 characters.' });
-  }
-
-  if (String(reason).trim().length < 25 || String(reason).length > 700) {
-    return res.status(400).json({ error: 'Your application statement must be 25–700 characters.' });
-  }
-
-  const hash = await bcrypt.hash(password, 12);
-  const code = 'FR-' + new Date().getFullYear() + '-' + Math.random().toString(36).slice(2, 8).toUpperCase();
-
-  try {
-    const result = await pool.query(
-      'INSERT INTO members(member_code, display_name, email, password_hash, age_band, reason) VALUES($1, $2, $3, $4, $5, $6) RETURNING member_code, status',
-      [code, displayName.trim(), email.toLowerCase().trim(), hash, ageBand, reason.trim()]
-    );
-
-    res.status(201).json({
-      message: 'Application received. You can sign in once the Board approves it.',
-      application: result.rows[0]
-    });
-  } catch (e) {
-    if (e.code === '23505') {
-      return res.status(409).json({ error: 'An application already exists for this email address.' });
-    }
-    throw e;
-  }
-}));
-
-app.post('/api/login', asyncRoute(async (req, res) => {
-  const { email, password } = req.body || {};
-  const r = await pool.query(
-    'SELECT * FROM members WHERE email=$1',
-    [String(email || '').toLowerCase().trim()]
-  );
-
-  if (!r.rows[0] || !(await bcrypt.compare(password || '', r.rows[0].password_hash))) {
-    return res.status(401).json({ error: 'Email or password is incorrect.' });
-  }
-
-  const m = r.rows[0];
-
-  if (m.status !== 'approved') {
-    return res.status(403).json({
-      error: m.status === 'pending' ? 'Your application is still under review.' : 'This membership is not active.'
-    });
-  }
-
-  const token = jwt.sign({
-    id: m.id,
-    memberCode: m.member_code,
-    name: m.display_name
-  }, JWT_SECRET, { expiresIn: '7d' });
-
-  res.json({
-    token,
-    member: {
-      memberCode: m.member_code,
-      name: m.display_name,
-      email: m.email
-    }
-  });
-}));
-
-app.get('/api/me', memberAuth, asyncRoute(async (req, res) => {
-  const r = await pool.query(
-    'SELECT member_code, display_name, email, status, created_at FROM members WHERE id=$1',
-    [req.member.id]
-  );
-  res.json(r.rows[0] || {});
-}));
-
-app.post('/api/vote', memberAuth, asyncRoute(async (req, res) => {
-  const { pollId, optionIndex } = req.body || {};
-  const p = await pool.query(
-    'SELECT options FROM polls WHERE id=$1 AND active=TRUE',
-    [pollId]
-  );
-
-  if (!p.rows[0] || !Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= p.rows[0].options.length) {
-    return res.status(400).json({ error: 'That poll option is not available.' });
-  }
-
-  try {
-    await pool.query(
-      'INSERT INTO votes(poll_id, member_id, option_index) VALUES($1, $2, $3)',
-      [pollId, req.member.id, optionIndex]
-    );
-    res.json({ message: 'Your vote has been recorded.' });
-  } catch (e) {
-    if (e.code === '23505') {
-      return res.status(409).json({ error: 'You have already voted in this poll.' });
-    }
-    throw e;
-  }
-}));
-
-app.post('/api/submit', memberAuth, asyncRoute(async (req, res) => {
-  const { kind, title, body, stance } = req.body || {};
-
-  if (!['forum', 'debate', 'statement'].includes(kind) || !title || !body ||
-      String(title).length > 100 || String(body).length > 1600) {
-    return res.status(400).json({ error: 'Please provide a valid title and contribution.' });
-  }
-
-  await pool.query(
-    'INSERT INTO submissions(member_id, kind, title, body, stance) VALUES($1, $2, $3, $4, $5)',
-    [req.member.id, kind, title.trim(), body.trim(), stance || null]
-  );
-
-  res.status(201).json({
-    message: 'Submission sent to the editorial team for review.'
-  });
-}));
-
-app.get('/api/admin/applications', adminAuth, asyncRoute(async (req, res) => {
-  const r = await pool.query(
-    'SELECT id, member_code, display_name, email, age_band, reason, status, created_at FROM members ORDER BY created_at DESC'
-  );
-  res.json(r.rows);
-}));
-
-app.get('/api/admin/submissions', adminAuth, asyncRoute(async (req, res) => {
-  const r = await pool.query(
-    'SELECT s.id, s.kind, s.title, s.body, s.stance, s.status, s.created_at, m.display_name, m.member_code FROM submissions s LEFT JOIN members m ON m.id=s.member_id ORDER BY s.created_at DESC'
-  );
-  res.json(r.rows);
-}));
-
-app.post('/api/admin/review', adminAuth, asyncRoute(async (req, res) => {
-  const { id, decision } = req.body || {};
-
-  if (!['approved', 'rejected', 'suspended'].includes(decision)) {
-    return res.status(400).json({ error: 'Invalid decision.' });
-  }
-
-  const r = await pool.query(
-    'UPDATE members SET status=$1 WHERE id=$2 RETURNING member_code, status',
-    [decision, id]
-  );
-
-  if (!r.rows[0]) return res.status(404).json({ error: 'Application not found.' });
-  res.json(r.rows[0]);
-}));
-
-app.post('/api/admin/polls', adminAuth, asyncRoute(async (req, res) => {
-  const { question, options } = req.body || {};
-
-  if (!question || !Array.isArray(options) || options.length < 2 ||
-      options.length > 6 || options.some(x => !String(x).trim())) {
-    return res.status(400).json({ error: 'Add a question and 2–6 options.' });
-  }
-
-  await pool.query('UPDATE polls SET active=FALSE');
-  const r = await pool.query(
-    'INSERT INTO polls(question, options) VALUES($1, $2) RETURNING id',
-    [question, JSON.stringify(options)]
-  );
-  res.json({ id: r.rows[0].id });
-}));
-
-app.post('/api/admin/publish', adminAuth, asyncRoute(async (req, res) => {
-  const { submissionId, action } = req.body || {};
-
-  if (!['published', 'rejected'].includes(action)) {
-    return res.status(400).json({ error: 'Invalid action.' });
-  }
-
-  await pool.query(
-    'UPDATE submissions SET status=$1 WHERE id=$2',
-    [action, submissionId]
-  );
-  res.json({ message: 'Updated.' });
-}));
-
-app.post('/api/admin/statements', adminAuth, asyncRoute(async (req, res) => {
-  const { title, body, category, author } = req.body || {};
-
-  if (!title || !body || !['Week', 'Year', 'All Time'].includes(category)) {
-    return res.status(400).json({ error: 'Complete all statement fields.' });
-  }
-
-  await pool.query(
-    'INSERT INTO statements(title, body, category, author) VALUES($1, $2, $3, $4)',
-    [title, body, category, author || 'F.R.O.N.T.I.E.R Editorial Desk']
-  );
-  res.json({ message: 'Statement published.' });
-}));
-
-app.post('/api/admin/board', adminAuth, asyncRoute(async (req, res) => {
-  const { displayName, role, description } = req.body || {};
-
-  if (!displayName || !role) {
-    return res.status(400).json({ error: 'Name and role are required.' });
-  }
-
-  await pool.query(
-    'INSERT INTO board(display_name, role, description) VALUES($1, $2, $3)',
-    [displayName, role, description || '']
-  );
-  res.json({ message: 'Board entry added.' });
-}));
-
-// ---------------- F.R.O.N.T.I.E.R UPGRADE ROUTES ----------------
-
-app.get('/api/clans', asyncRoute(async (req, res) => {
-  const r = await pool.query(
-    "SELECT c.id, c.name, c.description, c.topic, COUNT(cr.id)::int AS members FROM clans c LEFT JOIN clan_requests cr ON cr.clan_id=c.id AND cr.status='approved' WHERE c.status='approved' GROUP BY c.id ORDER BY c.created_at DESC"
-  );
-  res.json(r.rows);
-}));
-
-app.post('/api/clans/propose', memberAuth, asyncRoute(async (req, res) => {
-  const { name, description, topic } = req.body || {};
-
-  if (!name || !description || String(name).trim().length < 3 ||
-      String(name).length > 40 || String(description).trim().length < 20 ||
-      String(description).length > 500) {
-    return res.status(400).json({
-      error: 'Use a 3–40 character name and a 20–500 character description.'
-    });
-  }
-
-  try {
-    await pool.query(
-      'INSERT INTO clans(name, description, topic, created_by) VALUES($1, $2, $3, $4)',
-      [name.trim(), description.trim(), String(topic || 'General').slice(0, 40), req.member.id]
-    );
-    res.status(201).json({ message: 'Clan proposal sent for review.' });
-  } catch (e) {
-    if (e.code === '23505') {
-      return res.status(409).json({ error: 'A clan with that name already exists.' });
-    }
-    throw e;
-  }
-}));
-
-app.post('/api/clans/join', memberAuth, asyncRoute(async (req, res) => {
-  const { clanId } = req.body || {};
-  const c = await pool.query(
-    "SELECT id FROM clans WHERE id=$1 AND status='approved'",
-    [clanId]
-  );
-
-  if (!c.rows[0]) return res.status(404).json({ error: 'Clan not found.' });
-
-  try {
-    await pool.query(
-      'INSERT INTO clan_requests(clan_id, member_id) VALUES($1, $2)',
-      [clanId, req.member.id]
-    );
-    res.status(201).json({ message: 'Join request sent.' });
-  } catch (e) {
-    if (e.code === '23505') {
-      return res.status(409).json({ error: 'You already requested to join this clan.' });
-    }
-    throw e;
-  }
-}));
-
-app.get('/api/admin/overview', adminAuth, asyncRoute(async (req, res) => {
-  const [a, m, s, c, j] = await Promise.all([
-    pool.query("SELECT COUNT(*)::int n FROM members WHERE status='pending'"),
-    pool.query("SELECT COUNT(*)::int n FROM members WHERE status='approved'"),
-    pool.query("SELECT COUNT(*)::int n FROM submissions WHERE status='pending'"),
-    pool.query("SELECT COUNT(*)::int n FROM clans WHERE status='pending'"),
-    pool.query("SELECT COUNT(*)::int n FROM clan_requests WHERE status='pending'")
-  ]);
-
-  res.json({
-    pendingApplications: a.rows[0].n,
-    approvedMembers: m.rows[0].n,
-    pendingSubmissions: s.rows[0].n,
-    pendingClans: c.rows[0].n,
-    pendingJoinRequests: j.rows[0].n
-  });
-}));
-
-app.get('/api/admin/clans', adminAuth, asyncRoute(async (req, res) => {
-  const r = await pool.query(
-    'SELECT c.*, m.display_name AS proposer FROM clans c LEFT JOIN members m ON m.id=c.created_by ORDER BY c.created_at DESC'
-  );
-  res.json(r.rows);
-}));
-
-app.get('/api/admin/clan-requests', adminAuth, asyncRoute(async (req, res) => {
-  const r = await pool.query(
-    'SELECT cr.id, cr.status, cr.created_at, c.name AS clan_name, m.display_name, m.member_code FROM clan_requests cr JOIN clans c ON c.id=cr.clan_id JOIN members m ON m.id=cr.member_id ORDER BY cr.created_at DESC'
-  );
-  res.json(r.rows);
-}));
-
-app.post('/api/admin/clan-review', adminAuth, asyncRoute(async (req, res) => {
-  const { id, decision } = req.body || {};
-
-  if (!['approved', 'rejected'].includes(decision)) {
-    return res.status(400).json({ error: 'Invalid decision.' });
-  }
-
-  const r = await pool.query(
-    'UPDATE clans SET status=$1 WHERE id=$2 RETURNING id, status',
-    [decision, id]
-  );
-
-  if (!r.rows[0]) return res.status(404).json({ error: 'Clan not found.' });
-  res.json(r.rows[0]);
-}));
-
-app.post('/api/admin/clan-join-review', adminAuth, asyncRoute(async (req, res) => {
-  const { id, decision } = req.body || {};
-
-  if (!['approved', 'rejected'].includes(decision)) {
-    return res.status(400).json({ error: 'Invalid decision.' });
-  }
-
-  const r = await pool.query(
-    'UPDATE clan_requests SET status=$1 WHERE id=$2 RETURNING id, status',
-    [decision, id]
-  );
-
-  if (!r.rows[0]) return res.status(404).json({ error: 'Request not found.' });
-  res.json(r.rows[0]);
-}));
-
-app.post('/api/admin/statement-edit', adminAuth, asyncRoute(async (req, res) => {
-  const { id, title, body, category, author } = req.body || {};
-
-  if (!id || !title || !body || !['Week', 'Year', 'All Time'].includes(category)) {
-    return res.status(400).json({ error: 'Complete all statement fields.' });
-  }
-
-  const r = await pool.query(
-    'UPDATE statements SET title=$1, body=$2, category=$3, author=$4 WHERE id=$5 RETURNING id',
-    [title, body, category, author || 'F.R.O.N.T.I.E.R Editorial Desk', id]
-  );
-
-  if (!r.rows[0]) return res.status(404).json({ error: 'Statement not found.' });
-  res.json({ message: 'Statement updated.' });
-}));
-
-app.delete('/api/admin/statement/:id', adminAuth, asyncRoute(async (req, res) => {
-  const r = await pool.query(
-    'DELETE FROM statements WHERE id=$1 RETURNING id',
-    [req.params.id]
-  );
-
-  if (!r.rows[0]) return res.status(404).json({ error: 'Statement not found.' });
-  res.json({ message: 'Statement deleted.' });
-}));
-
-// The upgrade UI is served from this same server.js,
-// so no other file needs replacing for these features.
-
-app.get('/frontier-upgrades.js', (req, res) => {
-  res.type('application/javascript').send(upgradeClient);
-}));
-const upgradeClient = `
-(()=>{
- const $=s=>document.querySelector(s);
- const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-
- const langs={
-  en:{
-   home:'Home',polls:'Polls',forum:'Forum',debates:'Debates',
-   board:'The Board',archive:'Archive',clans:'Clans',
-   join:'Become a member',signin:'Sign in',
-   manifesto:'Eight letters. Eight principles.',
-   pulse:'What do you think?',
-   floor:'Ideas meet opposition.',
-   people:'People behind the principles.',
-   words:'Words worth remembering.'
-  },
-  hi:{
-   home:'मुखपृष्ठ',polls:'मतदान',forum:'मंच',debates:'बहस',
-   board:'बोर्ड',archive:'अभिलेख',clans:'क्लान',
-   join:'सदस्य बनें',signin:'साइन इन',
-   manifesto:'आठ अक्षर। आठ सिद्धांत।',
-   pulse:'आपकी क्या राय है?',
-   floor:'विचारों का सामना तर्कों से।',
-   people:'सिद्धांतों के पीछे लोग।',
-   words:'याद रखने योग्य विचार।'
-  },
-  fr:{
-   home:'Accueil',polls:'Sondages',forum:'Forum',debates:'Débats',
-   board:'Le conseil',archive:'Archives',clans:'Clans',
-   join:'Devenir membre',signin:'Connexion',
-   manifesto:'Huit lettres. Huit principes.',
-   pulse:'Qu’en pensez-vous ?',
-   floor:'Les idées rencontrent leurs oppositions.',
-   people:'Les personnes derrière les principes.',
-   words:'Des mots à retenir.'
-  },
-  de:{
-   home:'Startseite',polls:'Umfragen',forum:'Forum',debates:'Debatten',
-   board:'Vorstand',archive:'Archiv',clans:'Clans',
-   join:'Mitglied werden',signin:'Anmelden',
-   manifesto:'Acht Buchstaben. Acht Prinzipien.',
-   pulse:'Was meinst du?',
-   floor:'Ideen treffen auf Widerspruch.',
-   people:'Menschen hinter den Prinzipien.',
-   words:'Worte, die bleiben.'
-  }
- };
-
- const labels={
-  en:'English',
-  hi:'हिन्दी',
-  fr:'Français',
-  de:'Deutsch'
- };
-
- function translate(lang){
-  const d=langs[lang]||langs.en;
-  document.documentElement.lang=lang;
-
-  const navLabels={
-   '#home':d.home,
-   '#polls':d.polls,
-   '#forum':d.forum,
-   '#debates':d.debates,
-   '#board':d.board,
-   '#clans':d.clans,
-   '#archive':d.archive
+/* F.R.O.N.T.I.E.R — shared browser application
+   Place at: public/app.js
+   Uses the existing server API. Never put admin secrets in this file. */
+(() => {
+  'use strict';
+
+  const $ = (s, root = document) => root.querySelector(s);
+  const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+
+  const store = {
+    token: localStorage.getItem('frontier_token') || '',
+    member: safeJSON(localStorage.getItem('frontier_member')),
+    adminKey: '',
+    data: null,
+    clans: [],
+    archiveCategory: 'All Time',
+    language: localStorage.getItem('frontier_language') || 'en'
   };
 
-  document.querySelectorAll('#nav .nav-link[href]').forEach(link=>{
-   const label=navLabels[link.getAttribute('href')];
-   if(label)link.textContent=label;
-  });
-
-  const h=[...document.querySelectorAll('.manifesto-intro h2,.section-title-row h2')];
-
-  if(h[0])h[0].textContent=d.manifesto;
-  if(h[1])h[1].textContent=d.pulse;
-  if(h[2])h[2].textContent=d.floor;
-  if(h[3])h[3].textContent=d.people;
-  if(h[4])h[4].textContent=d.words;
-
-  const join=document.querySelector('[data-open="join"]');
-  if(join)join.childNodes[0].textContent=d.join+' ';
-
-  const sign=document.querySelector('[data-open="login"]');
-  if(sign&&sign.textContent.trim()==='Sign in')sign.textContent=d.signin;
-
-  localStorage.setItem('frontier_language',lang);
- }
-
- const bar=document.createElement('div');
-
- bar.style.cssText=
-  'position:fixed;z-index:1000;right:18px;top:88px;background:#17191d;border:1px solid #a98b50;border-radius:8px;padding:7px 10px;color:#eee;font:12px sans-serif;box-shadow:0 8px 25px #0008';
-
- bar.innerHTML=
-  '<label for="frontierLang">LANGUAGE </label>'+
-  '<select id="frontierLang" style="background:#17191d;color:#eee;border:0;padding:5px">'+
-  '<option value="en">English</option>'+
-  '<option value="hi">हिन्दी</option>'+
-  '<option value="fr">Français</option>'+
-  '<option value="de">Deutsch</option>'+
-  '</select>';
-
- document.body.append(bar);
-
- const sel=$('#frontierLang');
- sel.value=localStorage.getItem('frontier_language')||'en';
- sel.onchange=()=>translate(sel.value);
-
- const section=document.createElement('section');
- section.id='clans';
- section.className='section';
- section.style.cssText='padding:70px 7%;background:#101216;color:#eee';
-
- section.innerHTML=
-  '<div class="section-head">'+
-   '<span class="eyebrow">07 / COMMUNITY</span>'+
-   '<span class="head-rule"></span>'+
-   '<span class="muted mono">IDEAS IN COMMON</span>'+
-  '</div>'+
-  '<div class="section-title-row">'+
-   '<h2>Find your <em>clan.</em></h2>'+
-   '<span class="mono muted">MEMBER COMMUNITIES</span>'+
-  '</div>'+
-  '<p class="muted">Join a topic-based group for thoughtful discussion. Clan proposals and join requests are reviewed.</p>'+
-  '<div id="frontierClanList" class="feature-grid" style="margin:25px 0"></div>'+
-  '<div class="panel" style="padding:24px;max-width:700px">'+
-   '<h3>Propose a clan</h3>'+
-   '<form id="frontierClanForm">'+
-    '<div class="field">'+
-     '<label>CLAN NAME</label>'+
-     '<input name="name" maxlength="40" required>'+
-    '</div>'+
-    '<div class="field">'+
-     '<label>TOPIC</label>'+
-     '<input name="topic" maxlength="40" placeholder="Science, literature, philosophy…">'+
-    '</div>'+
-    '<div class="field">'+
-     '<label>DESCRIPTION</label>'+
-     '<textarea name="description" minlength="20" maxlength="500" required></textarea>'+
-    '</div>'+
-    '<button class="btn btn-gold">Send proposal ↗</button>'+
-   '</form>'+
-  '</div>';
-
- const nav=$('#nav');
-
- if(nav && !nav.querySelector('a[href="#clans"]')){
-  const a=document.createElement('a');
-  a.href='#clans';
-  a.className='nav-link';
-  a.textContent='Clans';
-  nav.append(a);
- }
-
- const main=document.querySelector('main');
- if(main)main.append(section);
-
- const token=()=>localStorage.getItem('frontier_token')||'';
-
- const req=async(url,opts={})=>{
-  const h={
-   'Content-Type':'application/json',
-   ...(opts.headers||{})
-  };
-
-  if(token())h.Authorization='Bearer '+token();
-
-  const r=await fetch('/api'+url,{
-   ...opts,
-   headers:h
-  });
-
-  const d=await r.json().catch(()=>({}));
-  if(!r.ok)throw Error(d.error||'Request failed');
-  return d;
- };
-
- async function clans(){
-  try{
-   const rows=await req('/clans');
-
-   $('#frontierClanList').innerHTML=rows.length
-    ?rows.map(c=>
-      '<article class="panel" style="padding:20px">'+
-       '<span class="tag">'+esc(c.topic)+'</span>'+
-       '<h3>'+esc(c.name)+'</h3>'+
-       '<p>'+esc(c.description)+'</p>'+
-       '<p class="muted small">'+c.members+' members</p>'+
-       '<button class="btn btn-outline" data-clan-join="'+c.id+'">Request to join</button>'+
-      '</article>'
-     ).join('')
-    :'<div class="empty-state">No approved clans yet. You can propose the first one.</div>';
-
-  }catch(e){
-   $('#frontierClanList').textContent=e.message;
-  }
- }
-
- section.addEventListener('click',async e=>{
-  const b=e.target.closest('[data-clan-join]');
-  if(!b)return;
-
-  if(!token()){
-   alert('Sign in with an approved membership to request to join.');
-   return;
+  function safeJSON(value) {
+    try { return value ? JSON.parse(value) : null; }
+    catch { return null; }
   }
 
-  try{
-   const d=await req('/clans/join',{
-    method:'POST',
-    body:JSON.stringify({clanId:Number(b.dataset.clanJoin)})
-   });
-   alert(d.message);
-  }catch(err){
-   alert(err.message);
-  }
- });
-
- $('#frontierClanForm').onsubmit=async e=>{
-  e.preventDefault();
-
-  if(!token()){
-   alert('Sign in with an approved membership before proposing a clan.');
-   return;
+  function esc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, c => ({
+      '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+    }[c]));
   }
 
-  try{
-   const d=await req('/clans/propose',{
-    method:'POST',
-    body:JSON.stringify(Object.fromEntries(new FormData(e.target)))
-   });
-   alert(d.message);
-   e.target.reset();
-  }catch(err){
-   alert(err.message);
-  }
- };
-
- // Administrator dashboard
-
- const adminTrigger=document.querySelector('[data-open="admin"]');
-
- if(adminTrigger){
-  adminTrigger.addEventListener('click',e=>{
-   e.preventDefault();
-   e.stopImmediatePropagation();
-   adminLogin();
-  },true);
- }
-
- async function adminLogin(){
-  const key=prompt(
-   'Enter your administrator key. It stays in this browser tab and is not saved.'
-  );
-
-  if(!key)return;
-
-  try{
-   const r=await fetch('/api/admin/overview',{
-    headers:{'x-admin-key':key}
-   });
-
-   if(!r.ok)throw Error('Administrator key not accepted.');
-
-   adminPanel(key);
-
-  }catch(e){
-   alert(e.message);
-  }
- }
-
- async function adminPanel(key){
-  let tab='overview';
-
-  const modal=$('#modalBackdrop');
-  const title=$('#modalTitle');
-  const intro=$('#modalIntro');
-  const content=$('#modalContent');
-
-  if(!modal || !title || !intro || !content){
-   alert('The administrator panel could not open because its modal elements are missing from index.html.');
-   return;
+  function notify(message, isError = false) {
+    const toast = $('#toast') || $('#frontierToast');
+    if (!toast) {
+      console[isError ? 'error' : 'log'](message);
+      return;
+    }
+    toast.textContent = message;
+    toast.classList.add('show');
+    toast.setAttribute('role', 'status');
+    clearTimeout(notify.timer);
+    notify.timer = setTimeout(() => toast.classList.remove('show'), 3200);
   }
 
-  modal.classList.add('open');
-  modal.setAttribute('aria-hidden','false');
-  document.body.style.overflow='hidden';
+  async function request(path, options = {}) {
+    const headers = { ...(options.headers || {}) };
 
-  title.textContent='Administrator dashboard';
-  intro.textContent='Private moderation and platform management workspace.';
+    if (options.body && !(options.body instanceof FormData)) {
+      headers['Content-Type'] = 'application/json';
+    }
 
-  content.innerHTML=
-   '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:15px 0">'+
-    ['overview','applications','submissions','clans','join requests','statements']
-     .map(x=>
-      '<button class="btn btn-outline" data-admin-tab="'+x+'">'+x+'</button>'
-     ).join('')+
-   '</div>'+
-   '<div id="frontierAdminBody">Loading…</div>';
+    if (store.token) {
+      headers.Authorization = `Bearer ${store.token}`;
+    }
 
-  const call=async(path,method='GET',body)=>{
-   const r=await fetch('/api/admin'+path,{
-    method,
-    headers:{
-     'Content-Type':'application/json',
-     'x-admin-key':key
+    const response = await fetch(`/api${path}`, {
+      ...options,
+      headers
+    });
+
+    const payload = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(
+        payload.error || payload.message || `Request failed (${response.status})`
+      );
+    }
+
+    return payload;
+  }
+
+  async function adminRequest(path, method = 'POST', body) {
+    const response = await fetch(`/api/admin${path}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-admin-key': store.adminKey
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) })
+    });
+
+    const payload = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(payload.error || payload.message || 'Administrator request failed');
+    }
+
+    return payload;
+  }
+
+  // Interface translations.
+  // Member-written content is not automatically translated.
+  const translations = {
+    en: {
+      home:'Home', polls:'Polls', forum:'Forum',
+      debates:'Debates', board:'The Board',
+      archive:'Archive', clans:'Clans',
+      membership:'Membership', administration:'Administration',
+      signIn:'Sign in', join:'Apply for membership',
+      loading:'Loading…', requestJoin:'Request to join',
+      flipHint:'Select to explore',
+      noClans:'No approved clans yet. Be the first to propose one.',
+      submit:'Submit', close:'Close'
     },
-    ...(body?{body:JSON.stringify(body)}:{})
-   });
-
-   const d=await r.json().catch(()=>({}));
-
-   if(!r.ok)throw Error(d.error||'Admin action failed');
-
-   return d;
+    hi: {
+      home:'होम', polls:'मतदान', forum:'मंच',
+      debates:'वाद-विवाद', board:'बोर्ड',
+      archive:'अभिलेखागार', clans:'क्लैन',
+      membership:'सदस्यता', administration:'प्रशासन',
+      signIn:'साइन इन', join:'सदस्यता के लिए आवेदन',
+      loading:'लोड हो रहा है…',
+      requestJoin:'जुड़ने का अनुरोध',
+      flipHint:'जानने के लिए चुनें',
+      noClans:'अभी कोई स्वीकृत क्लैन नहीं है।',
+      submit:'जमा करें', close:'बंद करें'
+    },
+    fr: {
+      home:'Accueil', polls:'Sondages', forum:'Forum',
+      debates:'Débats', board:'Le conseil',
+      archive:'Archives', clans:'Clans',
+      membership:'Adhésion', administration:'Administration',
+      signIn:'Connexion', join:'Demander son adhésion',
+      loading:'Chargement…',
+      requestJoin:'Demander à rejoindre',
+      flipHint:'Sélectionner pour découvrir',
+      noClans:'Aucun clan approuvé pour le moment.',
+      submit:'Envoyer', close:'Fermer'
+    },
+    de: {
+      home:'Startseite', polls:'Umfragen', forum:'Forum',
+      debates:'Debatten', board:'Der Vorstand',
+      archive:'Archiv', clans:'Clans',
+      membership:'Mitgliedschaft', administration:'Verwaltung',
+      signIn:'Anmelden', join:'Mitgliedschaft beantragen',
+      loading:'Wird geladen…',
+      requestJoin:'Beitritt anfragen',
+      flipHint:'Zum Entdecken auswählen',
+      noClans:'Noch keine genehmigten Clans.',
+      submit:'Absenden', close:'Schließen'
+    }
   };
 
-  const render=async()=>{
-   const out=$('#frontierAdminBody');
-   out.textContent='Loading…';
+  const tr = key =>
+    (translations[store.language] || translations.en)[key] ||
+    translations.en[key] ||
+    key;
 
-   try{
+  function applyLanguage(language) {
+    store.language = translations[language] ? language : 'en';
+    localStorage.setItem('frontier_language', store.language);
 
-    if(tab==='overview'){
-     const d=await call('/overview');
+    $$('[data-i18n]').forEach(el => {
+      const key = el.dataset.i18n;
+      if (tr(key)) el.textContent = tr(key);
+    });
 
-     out.innerHTML=
-      '<div class="feature-grid">'+
-       Object.entries({
-        'Pending applications':d.pendingApplications,
-        'Approved members':d.approvedMembers,
-        'Pending submissions':d.pendingSubmissions,
-        'Clan proposals':d.pendingClans,
-        'Join requests':d.pendingJoinRequests
-       }).map(([k,v])=>
-        '<article class="panel" style="padding:20px">'+
-         '<span class="eyebrow">'+k+'</span>'+
-         '<h2>'+v+'</h2>'+
-        '</article>'
-       ).join('')+
-      '</div>';
+    $$('[data-i18n-placeholder]').forEach(el => {
+      const key = el.dataset.i18nPlaceholder;
+      if (tr(key)) el.placeholder = tr(key);
+    });
+
+    $$('[data-language]').forEach(el => {
+      el.value = store.language;
+    });
+
+    document.documentElement.lang = store.language;
+
+    document.dispatchEvent(
+      new CustomEvent('frontier:language', {
+        detail: { language: store.language }
+      })
+    );
+  }
+
+  function setupLanguage() {
+    $$('[data-language], #languageSelect, #languageSwitcher').forEach(el => {
+      el.value = store.language;
+      el.addEventListener('change', () => applyLanguage(el.value));
+    });
+
+    applyLanguage(store.language);
+  }
+
+  // Shared modal system.
+  function openModal(type, kind = 'forum') {
+    const backdrop = $('#modalBackdrop');
+    const title = $('#modalTitle');
+    const intro = $('#modalIntro');
+    const content = $('#modalContent');
+
+    if (!backdrop || !title || !intro || !content) {
+      notify('This page does not contain the shared dialog.');
+      return;
     }
 
-    if(tab==='applications'){
-     const rows=await call('/applications');
+    backdrop.classList.add('open');
+    backdrop.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
 
-     out.innerHTML=rows.map(a=>
-      '<article class="admin-row">'+
-       '<span class="tag">'+esc(a.status)+'</span>'+
-       '<h4>'+esc(a.display_name)+' · '+esc(a.member_code)+'</h4>'+
-       '<p>'+esc(a.age_band)+' · '+esc(a.email)+'</p>'+
-       '<p>'+esc(a.reason)+'</p>'+
-       '<div class="admin-actions">'+
-        (a.status!=='approved'
-         ?'<button class="btn btn-gold" data-review="approved" data-id="'+a.id+'">Approve</button>'
-         :'')+
-        (a.status!=='rejected'
-         ?'<button class="btn btn-outline" data-review="rejected" data-id="'+a.id+'">Reject</button>'
-         :'')+
-        (a.status==='approved'
-         ?'<button class="btn btn-outline" data-review="suspended" data-id="'+a.id+'">Suspend</button>'
-         :'')+
-       '</div>'+
-      '</article>'
-     ).join('')||'No applications.';
+    if (type === 'join') renderApplyForm(title, intro, content);
+    else if (type === 'login') renderLoginForm(title, intro, content);
+    else if (type === 'contribute') {
+      renderContributionForm(title, intro, content, kind);
+    }
+    else if (type === 'admin') renderAdminLogin(title, intro, content);
+    else if (type === 'clan') renderClanProposal(title, intro, content);
+  }
+
+  function closeModal() {
+    const backdrop = $('#modalBackdrop');
+    if (!backdrop) return;
+
+    backdrop.classList.remove('open');
+    backdrop.setAttribute('aria-hidden', 'true');
+    document.body.style.overflow = '';
+  }
+
+  // Membership application.
+  function renderApplyForm(title, intro, content) {
+    title.innerHTML = 'Become a <em>member.</em>';
+
+    intro.textContent =
+      'Submit an application for review. Use a display name and do not include private details in public contributions.';
+
+    content.innerHTML = `
+      <form id="frontierApply">
+        <div class="form-grid">
+
+          <div class="field">
+            <label>DISPLAY NAME</label>
+            <input name="displayName" maxlength="35" required>
+          </div>
+
+          <div class="field">
+            <label>EMAIL ADDRESS</label>
+            <input name="email" type="email" required autocomplete="email">
+          </div>
+
+          <div class="field">
+            <label>AGE RANGE</label>
+            <select name="ageBand" required>
+              <option value="">Select range</option>
+              <option>Under 13</option>
+              <option>13–15</option>
+              <option>16–17</option>
+              <option>18 or older</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label>CREATE PASSWORD</label>
+            <input name="password" type="password"
+              minlength="10" required autocomplete="new-password">
+          </div>
+
+          <div class="field full">
+            <label>WHY DO YOU WANT TO JOIN?</label>
+            <textarea name="reason" minlength="25"
+              maxlength="700" required></textarea>
+          </div>
+
+        </div>
+
+        <p class="form-hint">
+          Your email is used for account access and is not displayed publicly.
+          Use a unique password.
+        </p>
+
+        <button class="btn btn-gold form-submit" type="submit">
+          Send application ↗
+        </button>
+      </form>
+
+      <div class="switch-line">
+        Already approved?
+        <button type="button" data-switch="login">Sign in</button>
+      </div>
+    `;
+
+    $('#frontierApply').addEventListener('submit', async e => {
+      e.preventDefault();
+
+      const button = $('button[type="submit"]', e.currentTarget);
+      button.disabled = true;
+
+      try {
+        const result = await request('/apply', {
+          method: 'POST',
+          body: JSON.stringify(
+            Object.fromEntries(new FormData(e.currentTarget))
+          )
+        });
+
+        content.innerHTML = `
+          <div class="notice">
+            ${esc(result.message || 'Application received.')}
+          </div>
+
+          <div class="member-summary">
+            <span class="eyebrow">APPLICATION REFERENCE</span>
+            <div class="member-code">
+              ${esc(result.application?.member_code || 'PENDING')}
+            </div>
+            <p class="tiny">Keep this reference for your records.</p>
+            <span class="tag">STATUS: PENDING REVIEW</span>
+          </div>
+        `;
+
+        intro.textContent =
+          'Your application has reached the membership office.';
+
+      } catch (error) {
+        notify(error.message, true);
+        button.disabled = false;
+      }
+    });
+  }
+
+  // Member sign-in.
+  function renderLoginForm(title, intro, content) {
+    title.innerHTML = 'Member <em>sign in.</em>';
+    intro.textContent = 'Sign in with your approved membership account.';
+
+    content.innerHTML = `
+      <form id="frontierLogin">
+        <div class="field">
+          <label>EMAIL ADDRESS</label>
+          <input name="email" type="email" required autocomplete="username">
+        </div>
+
+        <div class="field">
+          <label>PASSWORD</label>
+          <input name="password" type="password"
+            required autocomplete="current-password">
+        </div>
+
+        <button class="btn btn-gold form-submit" type="submit">
+          Sign in ↗
+        </button>
+      </form>
+
+      <div class="switch-line">
+        Not a member yet?
+        <button type="button" data-switch="join">Apply here</button>
+      </div>
+    `;
+
+    $('#frontierLogin').addEventListener('submit', async e => {
+      e.preventDefault();
+
+      try {
+        const result = await request('/login', {
+          method: 'POST',
+          body: JSON.stringify(
+            Object.fromEntries(new FormData(e.currentTarget))
+          )
+        });
+
+        store.token = result.token;
+        store.member = result.member;
+
+        localStorage.setItem('frontier_token', result.token);
+        localStorage.setItem(
+          'frontier_member',
+          JSON.stringify(result.member)
+        );
+
+        closeModal();
+        renderMemberControls();
+
+        notify(`Welcome, ${result.member.name || 'member'}.`);
+
+      } catch (error) {
+        notify(error.message, true);
+      }
+    });
+  }
+
+  // Forum and debate submission.
+  function renderContributionForm(title, intro, content, kind) {
+    const isDebate = kind === 'debate';
+
+    title.innerHTML = isDebate
+      ? 'Propose a <em>debate.</em>'
+      : 'Submit an <em>argument.</em>';
+
+    intro.textContent =
+      'Contributions are reviewed before publication.';
+
+    content.innerHTML = `
+      <form id="frontierContribution">
+
+        <input type="hidden" name="kind"
+          value="${isDebate ? 'debate' : 'forum'}">
+
+        <div class="field">
+          <label>TITLE</label>
+          <input name="title" maxlength="100" required>
+        </div>
+
+        ${isDebate ? `
+          <div class="field">
+            <label>POSITION</label>
+            <select name="stance">
+              <option>Proposition</option>
+              <option>Opposition</option>
+              <option>Open question</option>
+            </select>
+          </div>
+        ` : ''}
+
+        <div class="field">
+          <label>YOUR ARGUMENT</label>
+          <textarea name="body" maxlength="1600" required></textarea>
+        </div>
+
+        <button class="btn btn-gold form-submit" type="submit">
+          Submit for review ↗
+        </button>
+
+      </form>
+    `;
+
+    $('#frontierContribution').addEventListener('submit', async e => {
+      e.preventDefault();
+
+      try {
+        const result = await request('/submit', {
+          method: 'POST',
+          body: JSON.stringify(
+            Object.fromEntries(new FormData(e.currentTarget))
+          )
+        });
+
+        content.innerHTML = `
+          <div class="notice">
+            ${esc(result.message || 'Submitted for review.')}
+          </div>
+        `;
+
+        await loadPublic();
+
+      } catch (error) {
+        notify(error.message, true);
+      }
+    });
+  }
+
+  // Administrator login.
+  function renderAdminLogin(title, intro, content) {
+    title.innerHTML = 'Administration <em>desk.</em>';
+    intro.textContent =
+      'Private administrator access. The key is kept only for this browser session.';
+
+    content.innerHTML = `
+      <form id="frontierAdminLogin">
+        <div class="field">
+          <label>ADMINISTRATOR KEY</label>
+          <input name="key" type="password"
+            required autocomplete="current-password">
+        </div>
+
+        <button class="btn btn-gold form-submit">
+          Open dashboard ↗
+        </button>
+      </form>
+    `;
+
+    $('#frontierAdminLogin').addEventListener('submit', async e => {
+      e.preventDefault();
+
+      store.adminKey = new FormData(e.currentTarget).get('key');
+
+      try {
+        await renderAdminDashboard();
+      } catch (error) {
+        store.adminKey = '';
+        notify(error.message, true);
+      }
+    });
+  }
+
+  // Clan proposal.
+  function renderClanProposal(title, intro, content) {
+    title.innerHTML = 'Propose a <em>clan.</em>';
+    intro.textContent =
+      'Suggest a new community. The administration team reviews every proposal.';
+
+    content.innerHTML = `
+      <form id="frontierClanProposal">
+
+        <div class="field">
+          <label>CLAN NAME</label>
+          <input name="name" maxlength="50" required>
+        </div>
+
+        <div class="field">
+          <label>TOPIC / INTEREST</label>
+          <input name="topic" maxlength="80" required>
+        </div>
+
+        <div class="field">
+          <label>DESCRIPTION</label>
+          <textarea name="description" maxlength="600" required></textarea>
+        </div>
+
+        <button class="btn btn-gold form-submit">
+          Send proposal ↗
+        </button>
+
+      </form>
+    `;
+
+    $('#frontierClanProposal').addEventListener('submit', async e => {
+      e.preventDefault();
+
+      try {
+        const data = Object.fromEntries(new FormData(e.currentTarget));
+
+        await request('/clans/propose', {
+          method: 'POST',
+          body: JSON.stringify(data)
+        });
+
+        content.innerHTML =
+          '<div class="notice">Your clan proposal has been sent for review.</div>';
+
+      } catch (error) {
+        notify(error.message, true);
+      }
+    });
+  }
+
+  // Administrator dashboard.
+  async function renderAdminDashboard() {
+    const [
+      applications,
+      submissions,
+      overview,
+      clans,
+      joins
+    ] = await Promise.all([
+      adminRequest('/applications', 'GET'),
+      adminRequest('/submissions', 'GET'),
+      adminRequest('/overview', 'GET').catch(() => ({})),
+      adminRequest('/clans', 'GET').catch(() => []),
+      adminRequest('/clan-requests', 'GET').catch(() => [])
+    ]);
+
+    const title = $('#modalTitle');
+    const intro = $('#modalIntro');
+    const content = $('#modalContent');
+
+    title.innerHTML = 'Administrator <em>dashboard.</em>';
+    intro.textContent =
+      'Review applications, submissions, clans and membership requests.';
+
+    const appRows = Array.isArray(applications)
+      ? applications : applications.applications || [];
+
+    const subRows = Array.isArray(submissions)
+      ? submissions : submissions.submissions || [];
+
+    const clanRows = Array.isArray(clans)
+      ? clans : clans.clans || [];
+
+    const joinRows = Array.isArray(joins)
+      ? joins : joins.requests || [];
+
+    const cards = (rows, type) => rows.length
+      ? rows.map(item => {
+
+        if (type === 'application') {
+          return `
+            <article class="admin-row">
+
+              <div class="panel-top">
+                <span class="tag">${esc(item.status || 'pending')}</span>
+                <span class="tiny">
+                  ${item.created_at
+                    ? new Date(item.created_at).toLocaleDateString()
+                    : ''}
+                </span>
+              </div>
+
+              <h4>
+                ${esc(item.display_name)} · ${esc(item.member_code)}
+              </h4>
+
+              <p>${esc(item.email)} · ${esc(item.age_band)}</p>
+              <p>${esc(item.reason)}</p>
+
+              <div class="admin-actions">
+                <button class="btn btn-gold"
+                  data-admin-action="review"
+                  data-id="${Number(item.id)}"
+                  data-value="approved">Approve</button>
+
+                <button class="btn btn-outline"
+                  data-admin-action="review"
+                  data-id="${Number(item.id)}"
+                  data-value="rejected">Reject</button>
+
+                ${item.status === 'approved' ? `
+                  <button class="btn btn-outline"
+                    data-admin-action="review"
+                    data-id="${Number(item.id)}"
+                    data-value="suspended">Suspend</button>
+                ` : ''}
+              </div>
+
+            </article>
+          `;
+        }
+
+        if (type === 'submission') {
+          return `
+            <article class="admin-row">
+
+              <div class="panel-top">
+                <span class="tag">
+                  ${esc(item.kind)} · ${esc(item.status)}
+                </span>
+              </div>
+
+              <h4>${esc(item.title)}</h4>
+              <p>${esc(item.display_name || 'Member')} · ${esc(item.member_code || '')}</p>
+              <p>${esc(item.body)}</p>
+
+              <div class="admin-actions">
+                <button class="btn btn-gold"
+                  data-admin-action="publish"
+                  data-id="${Number(item.id)}"
+                  data-value="published">Publish</button>
+
+                <button class="btn btn-outline"
+                  data-admin-action="publish"
+                  data-id="${Number(item.id)}"
+                  data-value="rejected">Reject</button>
+              </div>
+
+            </article>
+          `;
+        }
+
+        if (type === 'clan') {
+          return `
+            <article class="admin-row">
+              <h4>${esc(item.name)}</h4>
+              <p>${esc(item.topic)} · ${esc(item.description)}</p>
+
+              <div class="admin-actions">
+                <button class="btn btn-gold"
+                  data-admin-action="clan-review"
+                  data-id="${Number(item.id)}"
+                  data-value="approved">Approve</button>
+
+                <button class="btn btn-outline"
+                  data-admin-action="clan-review"
+                  data-id="${Number(item.id)}"
+                  data-value="rejected">Reject</button>
+              </div>
+            </article>
+          `;
+        }
+
+        return `
+          <article class="admin-row">
+            <h4>${esc(item.clan_name || item.name || 'Clan request')}</h4>
+            <p>${esc(item.display_name || item.member_code || '')}</p>
+
+            <div class="admin-actions">
+              <button class="btn btn-gold"
+                data-admin-action="clan-join"
+                data-id="${Number(item.id)}"
+                data-value="approved">Approve</button>
+
+              <button class="btn btn-outline"
+                data-admin-action="clan-join"
+                data-id="${Number(item.id)}"
+                data-value="rejected">Reject</button>
+            </div>
+          </article>
+        `;
+      }).join('')
+      : '<div class="empty-state">Nothing to review right now.</div>';
+
+    content.innerHTML = `
+      <div class="panel-top">
+        <span class="tag">PRIVATE ADMIN AREA</span>
+        <span class="tiny">
+          ${esc(overview.totalMembers ?? '')} MEMBERS
+        </span>
+      </div>
+
+      <h3>Membership applications</h3>
+      <div id="adminApplications">${cards(appRows, 'application')}</div>
+
+      <hr>
+      <h3>Member submissions</h3>
+      <div id="adminSubmissions">${cards(subRows, 'submission')}</div>
+
+      <hr>
+      <h3>Clan proposals</h3>
+      <div id="adminClans">${cards(clanRows, 'clan')}</div>
+
+      <hr>
+      <h3>Clan join requests</h3>
+      <div id="adminClanJoins">${cards(joinRows, 'join')}</div>
+
+      <hr>
+      <h3>Publish a poll</h3>
+      <form id="adminPoll">
+        <div class="field">
+          <label>QUESTION</label>
+          <input name="question" required>
+        </div>
+        <div class="field">
+          <label>OPTIONS — ONE PER LINE</label>
+          <textarea name="options" required></textarea>
+        </div>
+        <button class="btn btn-gold">Publish poll</button>
+      </form>
+
+      <hr>
+      <h3>Publish a statement</h3>
+      <form id="adminStatement">
+        <div class="field">
+          <label>TITLE</label>
+          <input name="title" required>
+        </div>
+        <div class="field">
+          <label>STATEMENT</label>
+          <textarea name="body" required></textarea>
+        </div>
+        <div class="field">
+          <label>CATEGORY</label>
+          <select name="category">
+            <option>Week</option>
+            <option>Year</option>
+            <option>All Time</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>AUTHOR</label>
+          <input name="author" value="F.R.O.N.T.I.E.R Editorial Desk">
+        </div>
+        <button class="btn btn-gold">Publish statement</button>
+      </form>
+
+      <hr>
+      <h3>Add a board member</h3>
+      <form id="adminBoard">
+        <div class="field">
+          <label>DISPLAY NAME</label>
+          <input name="displayName" required>
+        </div>
+        <div class="field">
+          <label>ROLE</label>
+          <input name="role" required>
+        </div>
+        <div class="field">
+          <label>DESCRIPTION</label>
+          <textarea name="description"></textarea>
+        </div>
+        <button class="btn btn-gold">Add to board</button>
+      </form>
+    `;
+
+    content.onclick = async e => {
+      const button = e.target.closest('[data-admin-action]');
+      if (!button) return;
+
+      const id = Number(button.dataset.id);
+      const value = button.dataset.value;
+
+      try {
+        if (button.dataset.adminAction === 'review') {
+          await adminRequest('/review', 'POST', {
+            id,
+            decision: value
+          });
+        }
+
+        if (button.dataset.adminAction === 'publish') {
+          await adminRequest('/publish', 'POST', {
+            submissionId: id,
+            action: value
+          });
+        }
+
+        if (button.dataset.adminAction === 'clan-review') {
+          await adminRequest('/clan-review', 'POST', {
+            id,
+            decision: value
+          });
+        }
+
+        if (button.dataset.adminAction === 'clan-join') {
+          await adminRequest('/clan-join-review', 'POST', {
+            id,
+            decision: value
+          });
+        }
+
+        notify('Administrator action completed.');
+        await renderAdminDashboard();
+        await loadPublic();
+
+      } catch (error) {
+        notify(error.message, true);
+      }
+    };
+
+    $('#adminPoll').addEventListener('submit', async e => {
+      e.preventDefault();
+
+      const f = Object.fromEntries(new FormData(e.currentTarget));
+
+      try {
+        await adminRequest('/polls', 'POST', {
+          question: f.question,
+          options: f.options.split('\n')
+            .map(x => x.trim())
+            .filter(Boolean)
+        });
+
+        notify('Poll published.');
+        e.currentTarget.reset();
+        await loadPublic();
+
+      } catch (error) {
+        notify(error.message, true);
+      }
+    });
+
+    $('#adminStatement').addEventListener('submit', async e => {
+      e.preventDefault();
+
+      try {
+        await adminRequest(
+          '/statements',
+          'POST',
+          Object.fromEntries(new FormData(e.currentTarget))
+        );
+
+        notify('Statement published.');
+        e.currentTarget.reset();
+        await loadPublic();
+
+      } catch (error) {
+        notify(error.message, true);
+      }
+    });
+
+    $('#adminBoard').addEventListener('submit', async e => {
+      e.preventDefault();
+
+      try {
+        await adminRequest(
+          '/board',
+          'POST',
+          Object.fromEntries(new FormData(e.currentTarget))
+        );
+
+        notify('Board member added.');
+        e.currentTarget.reset();
+        await loadPublic();
+
+      } catch (error) {
+        notify(error.message, true);
+      }
+    });
+  }
+
+  // Fetch public content.
+  async function loadPublic() {
+    try {
+      store.data = await request('/public');
+      renderPublicData();
+
+    } catch (error) {
+      console.warn(
+        'F.R.O.N.T.I.E.R public data could not be loaded:',
+        error.message
+      );
     }
 
-    if(tab==='submissions'){
-     const rows=await call('/submissions');
+    await loadClans();
+  }
 
-     out.innerHTML=rows.map(a=>
-      '<article class="admin-row">'+
-       '<span class="tag">'+esc(a.status)+' · '+esc(a.kind)+'</span>'+
-       '<h4>'+esc(a.title)+'</h4>'+
-       '<p>'+esc(a.display_name||'Former member')+' · '+esc(a.member_code||'')+'</p>'+
-       '<p>'+esc(a.body)+'</p>'+
-       '<div class="admin-actions">'+
-        '<button class="btn btn-gold" data-publish="published" data-id="'+a.id+'">Publish</button>'+
-        '<button class="btn btn-outline" data-publish="rejected" data-id="'+a.id+'">Reject</button>'+
-       '</div>'+
-      '</article>'
-     ).join('')||'No submissions.';
+  function renderPublicData() {
+    const data = store.data;
+    if (!data) return;
+
+    const poll = data.polls?.[0];
+
+    if (poll && $('#pollQuestion')) {
+      $('#pollQuestion').textContent = poll.question;
+
+      if ($('#pollCount')) {
+        $('#pollCount').textContent =
+          `POLL ${String(poll.id).padStart(3, '0')}`;
+      }
+
+      if ($('#pollTotal')) {
+        $('#pollTotal').textContent =
+          `${poll.total || 0} MEMBER VOTES`;
+      }
+
+      if ($('#pollOptions')) {
+        $('#pollOptions').innerHTML = (poll.options || [])
+          .map((option, index) => {
+            const votes = poll.results?.[index] || 0;
+            const percent = poll.total
+              ? Math.round(votes / poll.total * 100)
+              : 0;
+
+            return `
+              <button class="poll-option"
+                data-vote-option="${index}"
+                data-poll-id="${Number(poll.id)}">
+
+                <span>${esc(option)}</span>
+                <span class="percent">${percent}%</span>
+                <i class="bar" style="width:${percent}%"></i>
+
+              </button>
+            `;
+          }).join('');
+      }
     }
 
-    if(tab==='clans'){
-     const rows=await call('/clans');
-
-     out.innerHTML=rows.map(a=>
-      '<article class="admin-row">'+
-       '<span class="tag">'+esc(a.status)+'</span>'+
-       '<h4>'+esc(a.name)+' · '+esc(a.topic)+'</h4>'+
-       '<p>'+esc(a.description)+'</p>'+
-       '<p>Proposed by '+esc(a.proposer||'Unknown')+'</p>'+
-       '<button class="btn btn-gold" data-clan-review="approved" data-id="'+a.id+'">Approve</button> '+
-       '<button class="btn btn-outline" data-clan-review="rejected" data-id="'+a.id+'">Reject</button>'+
-      '</article>'
-     ).join('')||'No clan proposals.';
+    if ($('#forumTitle') && data.featured) {
+      $('#forumTitle').textContent = data.featured.title;
     }
 
-    if(tab==='join requests'){
-     const rows=await call('/clan-requests');
-
-     out.innerHTML=rows.map(a=>
-      '<article class="admin-row">'+
-       '<span class="tag">'+esc(a.status)+'</span>'+
-       '<h4>'+esc(a.display_name)+' → '+esc(a.clan_name)+'</h4>'+
-       '<p>'+esc(a.member_code)+'</p>'+
-       '<button class="btn btn-gold" data-join-review="approved" data-id="'+a.id+'">Approve</button> '+
-       '<button class="btn btn-outline" data-join-review="rejected" data-id="'+a.id+'">Reject</button>'+
-      '</article>'
-     ).join('')||'No join requests.';
+    if ($('#forumBody') && data.featured) {
+      $('#forumBody').textContent = data.featured.body;
     }
 
-    if(tab==='statements'){
-     const rows=await fetch('/api/public')
-      .then(r=>r.json())
-      .then(d=>d.statements);
-
-     out.innerHTML=
-      '<form id="frontierStatementForm" class="panel" style="padding:18px">'+
-       '<h3>Publish statement</h3>'+
-       '<input name="title" placeholder="Title" required>'+
-       '<textarea name="body" placeholder="Statement" required></textarea>'+
-       '<select name="category">'+
-        '<option>Week</option>'+
-        '<option>Year</option>'+
-        '<option>All Time</option>'+
-       '</select>'+
-       '<input name="author" value="F.R.O.N.T.I.E.R Editorial Desk">'+
-       '<button class="btn btn-gold">Publish</button>'+
-      '</form>'+
-      rows.map(a=>
-       '<article class="admin-row">'+
-        '<h4>'+esc(a.title)+'</h4>'+
-        '<p>'+esc(a.body)+'</p>'+
-        '<button class="btn btn-outline" data-statement-edit="'+a.id+'">Edit</button> '+
-        '<button class="btn btn-outline" data-statement-delete="'+a.id+'">Delete</button>'+
-       '</article>'
-      ).join('');
+    if ($('#debateList')) {
+      $('#debateList').innerHTML = (data.debates || []).length
+        ? data.debates.map(item => `
+            <article class="debate-item">
+              <span class="stance">
+                ${esc(item.stance || 'COMMUNITY DEBATE')}
+              </span>
+              <h3>${esc(item.title)}</h3>
+              <p>${esc(item.body)}</p>
+            </article>
+          `).join('')
+        : '<div class="empty-state">No published debates yet.</div>';
     }
 
-   }catch(e){
-    out.textContent=e.message;
-   }
-  };
+    if ($('#boardGrid')) {
+      $('#boardGrid').innerHTML = (data.board || [])
+        .map((item, index) => `
+          <article class="board-card">
+            <span class="board-initial">
+              ${esc((item.display_name || 'F').charAt(0))}.
+            </span>
 
-  content.addEventListener('click',async e=>{
-   const b=e.target.closest('button');
+            <div>
+              <span class="tag">${esc(item.role || 'BOARD')}</span>
+              <h3>${esc(item.display_name)}</h3>
+              <p>${esc(item.description)}</p>
+            </div>
 
-   if(!b)return;
-
-   try{
-    if(b.dataset.adminTab){
-     tab=b.dataset.adminTab;
-     await render();
-     return;
+            <span class="board-id">
+              BOARD / ${String(index + 1).padStart(3, '0')}
+            </span>
+          </article>
+        `).join('');
     }
 
-    if(b.dataset.review){
-     await call('/review','POST',{
-      id:Number(b.dataset.id),
-      decision:b.dataset.review
-     });
+    renderStatements();
+  }
 
-    }else if(b.dataset.publish){
-     await call('/publish','POST',{
-      submissionId:Number(b.dataset.id),
-      action:b.dataset.publish
-     });
+  // Clan data and 3D flip cards.
+  async function loadClans() {
+    try {
+      const result = await request('/clans');
 
-    }else if(b.dataset.clanReview){
-     await call('/clan-review','POST',{
-      id:Number(b.dataset.id),
-      decision:b.dataset.clanReview
-     });
+      store.clans = Array.isArray(result)
+        ? result
+        : result.clans || [];
 
-    }else if(b.dataset.joinReview){
-     await call('/clan-join-review','POST',{
-      id:Number(b.dataset.id),
-      decision:b.dataset.joinReview
-     });
+      renderClans();
 
-    }else if(b.dataset.statementDelete){
-     if(!confirm('Delete this statement permanently?'))return;
-
-     await call('/statement/'+b.dataset.statementDelete,'DELETE');
-
-    }else if(b.dataset.statementEdit){
-     const all=await fetch('/api/public').then(r=>r.json());
-
-     const a=all.statements.find(
-      x=>x.id===Number(b.dataset.statementEdit)
-     );
-
-     if(!a)return;
-
-     const title=prompt('Edit title:',a.title);
-     if(title===null)return;
-
-     const body=prompt('Edit statement:',a.body);
-     if(body===null)return;
-
-     await call('/statement-edit','POST',{
-      id:a.id,
-      title,
-      body,
-      category:a.category,
-      author:a.author
-     });
+    } catch (error) {
+      console.warn('Clan list unavailable:', error.message);
     }
+  }
 
-    await render();
+  function renderClans() {
+    const target =
+      $('#clanGrid') ||
+      $('#clansGrid') ||
+      $('[data-clan-grid]');
 
-   }catch(err){
-    alert(err.message);
-   }
-  });
+    if (!target) return;
 
-  content.addEventListener('submit',async e=>{
-   if(e.target.id!=='frontierStatementForm')return;
-
-   e.preventDefault();
-
-   try{
-    await call(
-     '/statements',
-     'POST',
-     Object.fromEntries(new FormData(e.target))
+    const clans = store.clans.filter(clan =>
+      !clan.status ||
+      clan.status === 'approved' ||
+      clan.status === 'published'
     );
 
-    await render();
-    alert('Statement published.');
+    if (!clans.length) {
+      target.innerHTML =
+        `<div class="empty-state">${tr('noClans')}</div>`;
+      return;
+    }
 
-   }catch(err){
-    alert(err.message);
-   }
-  });
+    target.innerHTML = clans.map(clan => {
+      const id = Number(clan.id);
 
-  await render();
- }
+      const count = Number(
+        clan.member_count ??
+        clan.members_count ??
+        0
+      );
 
- clans();
+      return `
+        <article class="clan-card"
+          data-clan-card
+          tabindex="0"
+          aria-label="${esc(clan.name)}. ${tr('flipHint')}">
 
-})();`;
+          <div class="clan-card-inner">
 
-app.use((err, req, res, next) => {
-  console.error(err);
-  res.status(500).json({
-    error: 'Something went wrong. Please try again.'
-  });
-});
+            <div class="clan-face clan-front">
 
-const port = process.env.PORT || 3000;
+              <span class="clan-index">
+                F.R.O.N.T.I.E.R / CLAN
+              </span>
 
-init()
-  .then(() => {
-    app.listen(port, () => {
-      console.log("F.R.O.N.T.I.E.R running on " + port);
+              <span class="clan-mark">✦</span>
+
+              <h3>${esc(clan.name)}</h3>
+
+              <p class="clan-topic">
+                ${esc(clan.topic || 'Community')}
+              </p>
+
+              <div class="clan-card-bottom">
+                <span>${count} MEMBERS</span>
+                <span>${tr('flipHint')} ↻</span>
+              </div>
+
+            </div>
+
+            <div class="clan-face clan-back">
+
+              <span class="clan-index">THE COLLECTIVE</span>
+
+              <h3>${esc(clan.name)}</h3>
+
+              <p>
+                ${esc(
+                  clan.description ||
+                  'A place for thoughtful discussion and shared interests.'
+                )}
+              </p>
+
+              <div class="clan-card-bottom">
+                <span>${count} MEMBERS</span>
+
+                <button type="button"
+                  class="btn btn-gold clan-join"
+                  data-clan-join="${id}">
+                  ${tr('requestJoin')} ↗
+                </button>
+              </div>
+
+            </div>
+
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    // Click to flip. Clicking the join button does not flip the card.
+    target.onclick = async e => {
+      const join = e.target.closest('[data-clan-join]');
+
+      if (join) {
+        e.stopPropagation();
+        await requestClanJoin(Number(join.dataset.clanJoin));
+        return;
+      }
+
+      const card = e.target.closest('[data-clan-card]');
+
+      if (card) {
+        card.classList.toggle('is-flipped');
+      }
+    };
+
+    // Keyboard accessibility.
+    target.onkeydown = e => {
+      if (
+        (e.key === 'Enter' || e.key === ' ') &&
+        e.target.matches('[data-clan-card]')
+      ) {
+        e.preventDefault();
+        e.target.classList.toggle('is-flipped');
+      }
+    };
+  }
+
+  async function requestClanJoin(clanId) {
+    if (!store.token) {
+      notify('Sign in with an approved membership account to request to join.');
+      openModal('login');
+      return;
+    }
+
+    try {
+      const result = await request('/clans/join', {
+        method: 'POST',
+        body: JSON.stringify({ clanId })
+      });
+
+      notify(result.message || 'Your join request has been sent.');
+
+    } catch (error) {
+      notify(error.message, true);
+    }
+  }
+
+  // Archive filters.
+  function renderStatements() {
+    const target = $('#statementGrid');
+
+    if (!target || !store.data) return;
+
+    const statements = (store.data.statements || []).filter(item =>
+      store.archiveCategory === 'All Time' ||
+      item.category === store.archiveCategory
+    );
+
+    target.innerHTML = statements.length
+      ? statements.map(item => `
+          <article class="statement-card">
+
+            <span class="tag">
+              ${esc(item.category || 'ARCHIVE')}
+            </span>
+
+            <p>${esc(item.body)}</p>
+
+            <span class="statement-by">
+              — ${esc(item.author || 'F.R.O.N.T.I.E.R')}
+            </span>
+
+          </article>
+        `).join('')
+      : '<div class="empty-state">No statements in this category yet.</div>';
+  }
+
+  // Member portal and sign-out.
+  function renderMemberControls() {
+    $$('[data-open="login"], [data-member-action="login"]')
+      .forEach(button => {
+        button.textContent = store.member
+          ? 'My membership'
+          : tr('signIn');
+
+        button.onclick = store.member
+          ? showMemberPortal
+          : () => openModal('login');
+      });
+  }
+
+  async function showMemberPortal() {
+    openModal('login');
+
+    const title = $('#modalTitle');
+    const intro = $('#modalIntro');
+    const content = $('#modalContent');
+
+    title.innerHTML = 'Member <em>portal.</em>';
+    intro.textContent = 'Your membership details.';
+
+    try {
+      const member = await request('/me');
+
+      content.innerHTML = `
+        <div class="member-summary">
+
+          <span class="eyebrow">OFFICIAL MEMBERSHIP ID</span>
+
+          <div class="member-code">
+            ${esc(member.member_code)}
+          </div>
+
+          <h3>${esc(member.display_name)}</h3>
+
+          <p class="tiny">
+            ${esc(member.email)} · ${esc(member.status)}
+          </p>
+
+        </div>
+
+        <button class="btn btn-outline" id="frontierLogout">
+          Sign out
+        </button>
+      `;
+
+      $('#frontierLogout').onclick = () => {
+        store.token = '';
+        store.member = null;
+
+        localStorage.removeItem('frontier_token');
+        localStorage.removeItem('frontier_member');
+
+        closeModal();
+        renderMemberControls();
+        notify('Signed out.');
+      };
+
+    } catch (error) {
+      notify(error.message, true);
+    }
+  }
+
+  // Motion styles, including the 3D clan card animation.
+  function addMotionStyles() {
+    if ($('#frontier-motion-styles')) return;
+
+    const style = document.createElement('style');
+    style.id = 'frontier-motion-styles';
+
+    style.textContent = `
+      .clan-card {
+        position: relative;
+        min-height: 310px;
+        perspective: 1200px;
+        cursor: pointer;
+        outline: none;
+      }
+
+      .clan-card:focus-visible {
+        outline: 2px solid #c8a96b;
+        outline-offset: 5px;
+        border-radius: 4px;
+      }
+
+      .clan-card-inner {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        min-height: 310px;
+        transform-style: preserve-3d;
+        transition: transform .85s cubic-bezier(.2,.75,.2,1);
+      }
+
+      /* Desktop hover flip and click flip. */
+      .clan-card:hover .clan-card-inner,
+      .clan-card.is-flipped .clan-card-inner {
+        transform: rotateY(180deg);
+      }
+
+      .clan-face {
+        position: absolute;
+        inset: 0;
+        min-height: 310px;
+        padding: 27px;
+        display: flex;
+        flex-direction: column;
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+        overflow: hidden;
+
+        border: 1px solid rgba(190,158,99,.34);
+        border-radius: 3px;
+
+        background:
+          radial-gradient(
+            circle at 85% 12%,
+            rgba(190,158,99,.12),
+            transparent 36%
+          ),
+          linear-gradient(145deg,#17191b,#0b0d10 75%);
+
+        box-shadow: 0 18px 50px rgba(0,0,0,.25);
+      }
+
+      .clan-face:after {
+        content: "";
+        position: absolute;
+        inset: 9px;
+        border: 1px solid rgba(190,158,99,.12);
+        pointer-events: none;
+      }
+
+      .clan-back {
+        transform: rotateY(180deg);
+
+        background:
+          radial-gradient(
+            circle at 10% 90%,
+            rgba(190,158,99,.12),
+            transparent 38%
+          ),
+          linear-gradient(145deg,#202124,#0b0d10 80%);
+      }
+
+      .clan-index {
+        font: 10px/1.4 var(--mono,monospace);
+        letter-spacing: .18em;
+        color: #bda16b;
+        text-transform: uppercase;
+      }
+
+      .clan-mark {
+        font-size: 34px;
+        color: #bda16b;
+        margin: 28px 0 12px;
+      }
+
+      .clan-face h3 {
+        font-family: var(--serif,Georgia,serif);
+        font-size: clamp(24px,3vw,34px);
+        font-weight: 400;
+        color: #eee9df;
+        margin: 0 0 10px;
+      }
+
+      .clan-topic {
+        color: #b6b0a4;
+      }
+
+      .clan-back > p {
+        color: #c4c0b8;
+        line-height: 1.7;
+        margin: 12px 0;
+        overflow: auto;
+      }
+
+      .clan-card-bottom {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: auto;
+        padding-top: 20px;
+        border-top: 1px solid rgba(190,158,99,.2);
+        font: 10px var(--mono,monospace);
+        letter-spacing: .12em;
+        color: #bda16b;
+      }
+
+      .clan-join {
+        position: relative;
+        z-index: 2;
+        white-space: nowrap;
+      }
+
+      .magnetic {
+        will-change: transform;
+        transition: transform .2s ease;
+      }
+
+      .revealed {
+        animation: frontierReveal .75s both;
+      }
+
+      @keyframes frontierReveal {
+        from {
+          opacity: 0;
+          transform: translateY(22px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      .nav-link {
+        transition: color .25s ease, opacity .25s ease;
+      }
+
+      .nav-link:hover {
+        color: #d0b477;
+      }
+
+      .btn, .poll-option {
+        transition:
+          transform .25s ease,
+          border-color .25s ease,
+          background .25s ease,
+          box-shadow .25s ease;
+      }
+
+      .btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 10px 24px rgba(0,0,0,.22);
+      }
+
+      /* Phones use tap-to-flip rather than hover. */
+      @media (hover:none) {
+        .clan-card:hover .clan-card-inner {
+          transform: none;
+        }
+
+        .clan-card.is-flipped .clan-card-inner {
+          transform: rotateY(180deg);
+        }
+      }
+
+      @media (prefers-reduced-motion:reduce) {
+        .clan-card-inner, .btn, .nav-link {
+          transition: none !important;
+        }
+
+        .revealed {
+          animation: none !important;
+        }
+      }
+    `;
+
+    document.head.appendChild(style);
+  }
+
+  // Navigation, interactions and animations.
+  function setupInteractions() {
+    const modalContent = $('#modalContent');
+
+    if (modalContent) {
+      modalContent.addEventListener('click', e => {
+        const switcher = e.target.closest('[data-switch]');
+        if (switcher) openModal(switcher.dataset.switch);
+      });
+    }
+
+    $$('[data-open]').forEach(button => {
+      button.addEventListener('click', () => {
+        openModal(button.dataset.open, button.dataset.kind);
+      });
     });
-  })
-  .catch(e => {
-    console.error('Database setup failed:', e);
-    process.exit(1);
+
+    $$('[data-scroll]').forEach(button => {
+      button.addEventListener('click', () => {
+        document.getElementById(button.dataset.scroll)
+          ?.scrollIntoView({ behavior: 'smooth' });
+      });
+    });
+
+    if ($('#modalClose')) {
+      $('#modalClose').addEventListener('click', closeModal);
+    }
+
+    if ($('#modalBackdrop')) {
+      $('#modalBackdrop').addEventListener('click', e => {
+        if (e.target.id === 'modalBackdrop') closeModal();
+      });
+    }
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') closeModal();
+    });
+
+    // Archive category buttons.
+    $$('.archive-tab').forEach(button => {
+      button.addEventListener('click', () => {
+        $$('.archive-tab').forEach(tab => {
+          tab.classList.remove('active');
+        });
+
+        button.classList.add('active');
+
+        store.archiveCategory =
+          button.dataset.category || 'All Time';
+
+        renderStatements();
+      });
+    });
+
+    // Mobile navigation.
+    if ($('#menuToggle')) {
+      $('#menuToggle').addEventListener('click', () => {
+        $('#nav')?.classList.toggle('open');
+      });
+    }
+
+    $$('.nav-link').forEach(link => {
+      link.addEventListener('click', () => {
+        $('#nav')?.classList.remove('open');
+      });
+    });
+
+    // Back to top.
+    if ($('#backTop')) {
+      $('#backTop').addEventListener('click', () => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
+
+    window.addEventListener('scroll', () => {
+      $('#backTop')?.classList.toggle('show', window.scrollY > 500);
+    }, { passive: true });
+
+    // Poll voting.
+    const pollArea = $('#pollOptions');
+
+    if (pollArea) {
+      pollArea.addEventListener('click', async e => {
+        const button = e.target.closest('[data-vote-option]');
+        if (!button) return;
+
+        if (!store.token) {
+          notify('Approved membership is required to vote.');
+          openModal('login');
+          return;
+        }
+
+        try {
+          await request('/vote', {
+            method: 'POST',
+            body: JSON.stringify({
+              pollId: Number(button.dataset.pollId),
+              optionIndex: Number(button.dataset.voteOption)
+            })
+          });
+
+          notify('Your vote has been recorded.');
+          await loadPublic();
+
+        } catch (error) {
+          notify(error.message, true);
+        }
+      });
+    }
+
+    // Magnetic hover effect.
+    $$('.magnetic').forEach(element => {
+      element.addEventListener('pointermove', e => {
+        if (matchMedia('(hover: none)').matches) return;
+
+        const rect = element.getBoundingClientRect();
+
+        const x = e.clientX - rect.left - rect.width / 2;
+        const y = e.clientY - rect.top - rect.height / 2;
+
+        element.style.transform =
+          `translate(${x * .12}px,${y * .16}px)`;
+      });
+
+      element.addEventListener('pointerleave', () => {
+        element.style.transform = '';
+      });
+    });
+
+    // Scroll reveal animation.
+    const revealObserver =
+      'IntersectionObserver' in window
+        ? new IntersectionObserver(entries => {
+            entries.forEach(entry => {
+              if (entry.isIntersecting) {
+                entry.target.classList.add('revealed');
+                revealObserver.unobserve(entry.target);
+              }
+            });
+          }, { threshold: .12 })
+        : null;
+
+    if (revealObserver) {
+      $$('.acronym-card,.panel,.board-card,.statement-card,.forum-feature,.clan-card')
+        .forEach(el => revealObserver.observe(el));
+    }
+  }
+
+  // Initialise the shared application.
+  function boot() {
+    addMotionStyles();
+    setupLanguage();
+    setupInteractions();
+    renderMemberControls();
+
+    const page =
+      document.body.dataset.page ||
+      document.documentElement.dataset.page ||
+      'home';
+
+    document.documentElement.dataset.frontierPage = page;
+
+    loadPublic();
+
+    document.dispatchEvent(
+      new CustomEvent('frontier:ready', {
+        detail: {
+          page,
+          member: store.member
+        }
+      })
+    );
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot, { once: true });
+  } else {
+    boot();
+  }
+
+  // Public interface for page-specific scripts.
+  window.FRONTIER = Object.freeze({
+    openModal,
+    closeModal,
+    loadPublic,
+    loadClans,
+    request,
+    notify,
+    get member() { return store.member; },
+    get language() { return store.language; }
   });
+
+})();
