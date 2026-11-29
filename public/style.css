@@ -444,3 +444,41 @@ button,a,[role="button"]{-webkit-tap-highlight-color:transparent}
   .frontier-clan-card:hover .frontier-clan-front,
   .frontier-clan-card:hover .frontier-clan-back{border-color:inherit}
 }
+
+/* F.R.O.N.T.I.E.R — Clan section */
+
+.clan-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin: 35px 0;
+}
+
+.clan-proposal-panel {
+  margin-top: 35px;
+  max-width: 720px;
+}
+
+.clan-proposal-panel h3 {
+  font: 26px var(--serif);
+  margin: 20px 0 10px;
+}
+
+.clan-proposal-panel p {
+  font-size: 11px;
+  line-height: 1.8;
+  margin-bottom: 20px;
+}
+
+@media (max-width: 850px) {
+  .clan-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .clan-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
