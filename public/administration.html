@@ -157,9 +157,51 @@
   </div>
 
 </section>
+    
+<section class="section debate-moderation-section">
 
+  <div class="section-head">
+    <span class="eyebrow">MODERATION / LIVE DEBATES</span>
+    <span class="head-rule"></span>
+    <span class="muted mono">REPORTED MESSAGES</span>
+  </div>
 
-  </main>
+  <div class="section-title-row">
+    <h2>Debate <em>moderation.</em></h2>
+  </div>
+
+  <p class="muted">
+    Review member reports and hide messages that violate community rules.
+  </p>
+
+  <div class="panel">
+
+    <form id="debateModerationLogin">
+
+      <div class="field">
+        <label>ADMINISTRATOR KEY</label>
+
+        <input
+          name="key"
+          type="password"
+          required
+          autocomplete="current-password">
+      </div>
+
+      <button class="btn btn-gold" type="submit">
+        Review chat reports ↗
+      </button>
+
+    </form>
+
+    <div id="debateModerationStatus" class="tiny"></div>
+
+    <div id="debateReports" hidden></div>
+
+  </div>
+
+</section>
+ </main>
 
   <footer>
 
