@@ -826,7 +826,7 @@
         });
 
         notify('Poll published.');
-        e.currentTarget.reset();
+        e.target.reset();
         await loadPublic();
 
       } catch (error) {
