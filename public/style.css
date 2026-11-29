@@ -537,4 +537,360 @@ button,a,[role="button"]{-webkit-tap-highlight-color:transparent}
   }
 }
 
+/* ==========================================
+   F.R.O.N.T.I.E.R — DEBATE NOW + CASE FILES
+   ========================================== */
+
+.debate-intro {
+  max-width: 700px;
+  line-height: 1.9;
+  margin-bottom: 28px;
+}
+
+.debate-rules {
+  margin: 25px 0 35px;
+  padding: 24px;
+}
+
+.debate-rules p {
+  color: var(--muted);
+  line-height: 1.9;
+  max-width: 850px;
+  margin: 14px 0;
+}
+
+.debate-rule-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 17px;
+}
+
+.debate-rule-tags span {
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+  color: var(--gold);
+  font: 8px var(--mono);
+  letter-spacing: .1em;
+}
+
+.debate-room-grid {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 15px;
+  margin: 30px 0;
+}
+
+.debate-room-card {
+  background: linear-gradient(140deg,#171c22,#101317);
+  border: 1px solid var(--line);
+  padding: 27px;
+  min-height: 215px;
+  display: flex;
+  flex-direction: column;
+  transition: border-color .3s, transform .3s, box-shadow .3s;
+}
+
+.debate-room-card:hover {
+  border-color: var(--gold);
+  transform: translateY(-5px);
+  box-shadow: 0 16px 35px #0005;
+}
+
+.debate-room-card h3 {
+  font: 25px/1.3 var(--serif);
+  margin: 19px 0 10px;
+}
+
+.debate-room-card p {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.8;
+  flex: 1;
+}
+
+.debate-room-footer {
+  border-top: 1px solid var(--line);
+  padding-top: 17px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font: 9px var(--mono);
+}
+
+.debate-chat-panel {
+  margin-top: 35px;
+  padding: 26px;
+}
+
+.debate-chat-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 20px;
+}
+
+.debate-chat-heading h3 {
+  font: 28px var(--serif);
+  margin: 12px 0 7px;
+}
+
+.debate-live-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 9px var(--mono);
+  color: var(--muted);
+  padding: 17px 0;
+}
+
+.debate-messages {
+  height: 420px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 5px 2px 20px;
+  scroll-behavior: smooth;
+}
+
+.debate-message {
+  background: #0d1115;
+  border: 1px solid var(--line);
+  padding: 15px 17px;
+  max-width: 850px;
+  width: 100%;
+  animation: debateMessageIn .3s ease both;
+}
+
+.debate-message-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+}
+
+.debate-message-head strong {
+  color: var(--gold2);
+  font-size: 11px;
+}
+
+.debate-message-head time {
+  color: #747b80;
+  font: 8px var(--mono);
+}
+
+.debate-message > p {
+  color: #dedbd2;
+  font-size: 12px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 12px 0;
+}
+
+.debate-message-report {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  align-items: center;
+}
+
+.debate-message-report select {
+  color: var(--muted);
+  background: #14191e;
+  border: 1px solid var(--line);
+  padding: 6px;
+  font-size: 9px;
+}
+
+.debate-report-button {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: #a8a39a;
+  padding: 6px 10px;
+  cursor: pointer;
+  font-size: 9px;
+}
+
+.debate-report-button:hover {
+  border-color: #b77e6d;
+  color: #e4b5a6;
+}
+
+.debate-message-form {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+
+.debate-compose-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+}
+
+.case-files-section {
+  background: linear-gradient(180deg,#101317,#0b0d10);
+  border-top: 1px solid var(--line);
+}
+
+.case-study-grid {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 17px;
+  margin-top: 35px;
+}
+
+.case-study-card {
+  background: #12161b;
+  border: 1px solid var(--line);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform .3s, border-color .3s;
+}
+
+.case-study-card:hover {
+  border-color: #8d7443;
+  transform: translateY(-5px);
+}
+
+.case-image-wrap {
+  height: 205px;
+  overflow: hidden;
+  background: #080a0c;
+  border-bottom: 1px solid var(--line);
+}
+
+.case-image-wrap img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform .7s ease;
+}
+
+.case-study-card:hover .case-image-wrap img {
+  transform: scale(1.045);
+}
+
+.case-study-content {
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex: 1;
+}
+
+.case-study-content h3 {
+  font: 24px/1.3 var(--serif);
+  margin: 18px 0 10px;
+}
+
+.case-study-content > p {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.85;
+}
+
+.case-study-content .case-question {
+  color: #d5c49f;
+  border-left: 2px solid var(--gold);
+  padding-left: 12px;
+  margin: 8px 0 18px;
+}
+
+.case-source {
+  color: var(--gold2);
+  font-size: 10px;
+  text-decoration: none;
+  margin-bottom: 14px;
+}
+
+.case-attribution {
+  font-size: 8px;
+  line-height: 1.8;
+  color: #838a8b;
+  margin-top: auto;
+  padding: 13px 0;
+}
+
+.case-attribution a {
+  color: #c5b17f;
+}
+
+.case-debate-button {
+  margin-top: 12px;
+  width: 100%;
+}
+
+.debate-reported-message {
+  background: #0d1115;
+  border-left: 2px solid #b77e6d;
+  padding: 13px;
+  color: #d6d1c6;
+  font-size: 11px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.debate-moderation-section .panel {
+  max-width: 900px;
+}
+
+.debate-moderation-section #debateReports {
+  margin-top: 25px;
+}
+
+@keyframes debateMessageIn {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media(max-width:1000px) {
+  .case-study-grid {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+}
+
+@media(max-width:700px) {
+  .debate-room-grid,
+  .case-study-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .debate-chat-heading {
+    flex-direction: column;
+  }
+
+  .debate-messages {
+    height: 360px;
+  }
+
+  .debate-room-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .debate-compose-footer {
+    align-items: flex-start;
+  }
+
+  .case-image-wrap {
+    height: 230px;
+  }
+}
+
 
