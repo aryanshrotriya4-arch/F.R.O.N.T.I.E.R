@@ -1018,8 +1018,9 @@
 
       const count = Number(
         clan.member_count ??
-        clan.members_count ??
-        0
+clan.members_count ??
+clan.members ??
+0
       );
 
       return `
