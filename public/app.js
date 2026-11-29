@@ -834,24 +834,56 @@
       }
     });
 
-    $('#adminStatement').addEventListener('submit', async e => {
-      e.preventDefault();
+    
+$('#adminStatement').addEventListener('submit', async e => {
+  e.preventDefault();
 
-      try {
-        await adminRequest(
-          '/statements',
-          'POST',
-          Object.fromEntries(new FormData(e.currentTarget))
-        );
+  const form = e.currentTarget;
 
-        notify('Statement published.');
-        e.currentTarget.reset();
-        await loadPublic();
+  // Stops repeated submissions while one is processing.
+  if (form.dataset.submitting === 'true') return;
 
-      } catch (error) {
-        notify(error.message, true);
-      }
-    });
+  form.dataset.submitting = 'true';
+
+  const button =
+    form.querySelector('button[type="submit"]') ||
+    form.querySelector('button');
+
+  const originalText = button.textContent;
+
+  button.disabled = true;
+  button.textContent = 'Publishing...';
+
+  const payload = Object.fromEntries(new FormData(form));
+
+  // One unique key per intentional publish action.
+  payload.requestId =
+    window.crypto?.randomUUID?.() ||
+    `statement-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+  try {
+    const result = await adminRequest(
+      '/statements',
+      'POST',
+      payload
+    );
+
+    notify(result.message || 'Statement published.');
+
+    if (!result.duplicate) {
+      form.reset();
+      await loadPublic();
+    }
+
+  } catch (error) {
+    notify(error.message, true);
+
+  } finally {
+    form.dataset.submitting = 'false';
+    button.disabled = false;
+    button.textContent = originalText;
+  }
+});
 
     $('#adminBoard').addEventListener('submit', async e => {
       e.preventDefault();
