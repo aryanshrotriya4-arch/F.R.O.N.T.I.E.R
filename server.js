@@ -9,15 +9,14 @@ const app = express();
 app.use(express.json({ limit: '30kb' }));
 app.use(express.static(path.join(__dirname, 'public'), { index: false }));
 
+
 app.get('/', (req, res, next) => {
   fs.readFile(path.join(__dirname, 'public', 'index.html'), 'utf8', (err, html) => {
     if (err) return next(err);
-    const tag = '<script src="/frontier-upgrades.js"></script>';
-    res.type('html').send(
-      html.includes(tag) ? html : html.replace('</body>', tag + '</body>')
-    );
+    res.type('html').send(html);
   });
 });
+
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
