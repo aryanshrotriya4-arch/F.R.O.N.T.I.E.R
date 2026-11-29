@@ -125,10 +125,297 @@
   </div>
 
 </section>
+  
+<section class="section debate-now-section" id="debateNow">
+
+  <div class="section-head">
+    <span class="eyebrow">05 / LIVE DISCUSSION</span>
+    <span class="head-rule"></span>
+    <span class="live-label"><i></i> NEAR-LIVE ROOMS</span>
+  </div>
+
+  <div class="section-title-row">
+    <h2>Debate <em>now.</em></h2>
+    <span class="mono muted">THE OPEN FLOOR</span>
+  </div>
+
+  <p class="muted debate-intro">
+    Enter a topic-based room, present your reasoning,
+    challenge arguments and listen to other perspectives.
+  </p>
+
+  <div class="debate-rules panel">
+
+    <span class="eyebrow">COMMUNITY SAFEGUARDS</span>
+
+    <p>
+      Respect people. Challenge ideas. No harassment, threats,
+      personal contact details, external links or private information.
+      Messages can be reported and reviewed by the administrator.
+    </p>
+
+    <div class="debate-rule-tags">
+      <span>APPROVED MEMBERS ONLY</span>
+      <span>TEXT ONLY</span>
+      <span>NO PRIVATE MESSAGES</span>
+      <span>MODERATED</span>
+    </div>
+
+  </div>
+
+  <div class="debate-room-grid" id="debateRoomGrid">
+    <div class="empty-state">Loading discussion rooms...</div>
+  </div>
+
+  <section class="debate-chat-panel panel" id="debateChatPanel" hidden>
+
+    <div class="debate-chat-heading">
+
+      <div>
+        <span class="eyebrow">LIVE DEBATE ROOM</span>
+        <h3 id="debateRoomTitle">Room title</h3>
+        <p id="debateRoomDescription" class="muted small"></p>
+      </div>
+
+      <button class="btn btn-outline" id="backToDebateRooms">
+        All rooms
+      </button>
+
+    </div>
+
+    <div class="debate-live-label">
+      <span class="live-dot"></span>
+      Messages refresh automatically
+    </div>
+
+    <div
+      class="debate-messages"
+      id="debateMessages"
+      role="log"
+      aria-live="polite"
+      aria-relevant="additions text">
+      <div class="empty-state">Loading messages...</div>
+    </div>
+
+    <form id="debateMessageForm" class="debate-message-form">
+
+      <div class="field">
+        <label for="debateMessageInput">YOUR ARGUMENT</label>
+
+        <textarea
+          id="debateMessageInput"
+          name="body"
+          maxlength="700"
+          rows="3"
+          required
+          placeholder="Make your point clearly. Support it with reasoning...">
+        </textarea>
+      </div>
+
+      <div class="debate-compose-footer">
+
+        <span class="tiny" id="debateCharCount">0 / 700</span>
+
+        <button class="btn btn-gold" type="submit">
+          Send message ↗
+        </button>
+
+      </div>
+
+    </form>
+
+  </section>
+
+</section>
+
+<section class="section case-files-section" id="caseFiles">
+
+  <div class="section-head">
+    <span class="eyebrow">06 / CASE FILES</span>
+    <span class="head-rule"></span>
+    <span class="muted mono">HISTORY · EVIDENCE · ACCOUNTABILITY</span>
+  </div>
+
+  <div class="section-title-row">
+    <h2>When institutions <em>fail.</em></h2>
+  </div>
+
+  <p class="muted">
+    Explore documented corporate controversies through evidence,
+    investigations and open questions. These case summaries are
+    educational introductions, not substitutes for the original records.
+  </p>
+
+  <div class="case-study-grid">
+
+    <!-- ENRON -->
+
+    <article class="case-study-card">
+
+      <div class="case-image-wrap">
+        <img
+          src="https://upload.wikimedia.org/wikipedia/commons/1/17/EnronStockPriceAug00Jan02.jpg"
+          alt="Historical graph showing the fall in Enron's stock price from 2000 to 2002"
+          loading="lazy"
+          decoding="async">
+      </div>
+
+      <div class="case-study-content">
+
+        <span class="tag tag-gold">CASE 001 / ACCOUNTING</span>
+
+        <h3>Enron: The illusion of success</h3>
+
+        <p>
+          Enron filed for bankruptcy in December 2001.
+          The FBI's investigation describes executives using
+          accounting arrangements to overstate assets and earnings
+          while hiding the company's true debt.
+        </p>
+
+        <p class="case-question">
+          Central question: Who should have challenged the warning signs?
+        </p>
+
+        <a
+          class="case-source"
+          href="https://www.fbi.gov/history/cases-and-criminals/enron"
+          target="_blank"
+          rel="noopener noreferrer">
+          Read the FBI case history ↗
+        </a>
+
+        <div class="case-attribution">
+          Chart: Nehrams2020 ·
+          <a href="https://commons.wikimedia.org/wiki/File:EnronStockPriceAug00Jan02.jpg"
+             target="_blank" rel="noopener noreferrer">
+            CC BY-SA 3.0
+          </a>
+        </div>
+
+        <button
+          class="btn btn-outline case-debate-button"
+          data-case-room="Enron: Who should have caught the warning signs?">
+          Debate this case ↗
+        </button>
+
+      </div>
+    </article>
 
 
+    <!-- THERANOS -->
 
-  </main>
+    <article class="case-study-card">
+
+      <div class="case-image-wrap">
+        <img
+          src="https://upload.wikimedia.org/wikipedia/commons/4/4b/Elizabeth_Holmes_at_a_Nuclear_nonproliferation_discussion_in_2013_-_130417-D-NI589-107.jpg"
+          alt="Elizabeth Holmes attending a discussion at Stanford University in 2013"
+          loading="lazy"
+          decoding="async">
+      </div>
+
+      <div class="case-study-content">
+
+        <span class="tag tag-gold">CASE 002 / TECHNOLOGY</span>
+
+        <h3>Theranos: The promise of a revolution</h3>
+
+        <p>
+          In March 2018, the SEC charged Theranos and its leadership
+          over alleged misleading statements about its blood-testing
+          technology, business and financial performance.
+          The SEC described more than $700 million raised from investors.
+        </p>
+
+        <p class="case-question">
+          Central question: When should ambition give way to evidence?
+        </p>
+
+        <a
+          class="case-source"
+          href="https://www.sec.gov/newsroom/press-releases/2018-41"
+          target="_blank"
+          rel="noopener noreferrer">
+          Read the SEC announcement ↗
+        </a>
+
+        <div class="case-attribution">
+          Photo: Glenn Fawcett / U.S. Department of Defense ·
+          <a href="https://commons.wikimedia.org/wiki/File:Elizabeth_Holmes_at_a_Nuclear_nonproliferation_discussion_in_2013_-_130417-D-NI589-107.jpg"
+             target="_blank" rel="noopener noreferrer">
+            Public domain
+          </a>
+        </div>
+
+        <button
+          class="btn btn-outline case-debate-button"
+          data-case-room="Theranos: When does ambition become deception?">
+          Debate this case ↗
+        </button>
+
+      </div>
+    </article>
+
+
+    <!-- VOLKSWAGEN -->
+
+    <article class="case-study-card">
+
+      <div class="case-image-wrap">
+        <img
+          src="https://upload.wikimedia.org/wikipedia/commons/3/34/VolkswagenStudyCC_BY_SA_3_0_Annual_excess_VW_light_duty_diesel_NOx.jpg"
+          alt="Chart illustrating estimated excess nitrogen oxide emissions associated with the Volkswagen diesel emissions scandal"
+          loading="lazy"
+          decoding="async">
+      </div>
+
+      <div class="case-study-content">
+
+        <span class="tag tag-gold">CASE 003 / ENVIRONMENT</span>
+
+        <h3>Dieselgate: Passing the test</h3>
+
+        <p>
+          In September 2015, the U.S. Environmental Protection Agency
+          issued a notice alleging that software in certain Volkswagen
+          and Audi diesel cars circumvented emissions testing.
+        </p>
+
+        <p class="case-question">
+          Central question: How should companies prove their claims?
+        </p>
+
+        <a
+          class="case-source"
+          href="https://www.epa.gov/archive/epa/newsreleases/epa-california-notify-volkswagen-clean-air-act-violations-carmaker-allegedly-used.html"
+          target="_blank"
+          rel="noopener noreferrer">
+          Read the EPA announcement ↗
+        </a>
+
+        <div class="case-attribution">
+          Chart: Barrett et al. ·
+          <a href="https://commons.wikimedia.org/wiki/File:VolkswagenStudyCC_BY_SA_3_0_Annual_excess_VW_light_duty_diesel_NOx.jpg"
+             target="_blank" rel="noopener noreferrer">
+            CC BY-SA 3.0
+          </a>
+        </div>
+
+        <button
+          class="btn btn-outline case-debate-button"
+          data-case-room="Dieselgate: How should companies prove their claims?">
+          Debate this case ↗
+        </button>
+
+      </div>
+    </article>
+
+  </div>
+
+</section>
+
+</main>
 
   <footer>
 
