@@ -284,7 +284,7 @@ app.get('/api/public', asyncRoute(async (req, res) => {
   );
 
   const boardRows = await pool.query(
-    'SELECT display_name, role, description FROM board ORDER BY sort_order, id'
+    'SELECT id, display_name, role, description FROM board ORDER BY sort_order, id'
   );
 
   const statements = await pool.query(
@@ -826,6 +826,24 @@ app.delete('/api/admin/statement/:id', adminAuth, asyncRoute(async (req, res) =>
   }
 
   res.json({ message: 'Statement deleted.' });
+}));
+app.delete('/api/admin/board/:id', adminAuth, asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+
+  if (!Number.isInteger(id) || id < 1) {
+    return res.status(400).json({ error: 'Invalid board member ID.' });
+  }
+
+  const result = await pool.query(
+    'DELETE FROM board WHERE id = $1 RETURNING id',
+    [id]
+  );
+
+  if (!result.rows[0]) {
+    return res.status(404).json({ error: 'Board member not found.' });
+  }
+
+  res.json({ message: 'Board member deleted.' });
 }));
 
 /* ==========================================
