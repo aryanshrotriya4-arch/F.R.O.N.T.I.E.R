@@ -546,6 +546,9 @@
       adminRequest('/clans', 'GET').catch(() => []),
       adminRequest('/clan-requests', 'GET').catch(() => [])
     ]);
+     const publicData = await request('/public');
+const statementRows = publicData.statements || [];
+const boardRows = publicData.board || [];
 
     const title = $('#modalTitle');
     const intro = $('#modalIntro');
